@@ -193,6 +193,17 @@ export function buildDisplayGrid(
   const available = keys.filter((key) => key !== 'col_0');
   const used = new Set<string>();
 
+  // Memos store the real chain order in the grid. When the grid already has
+  // assignees, keep that order exactly (new memos no longer pin checkers).
+  if (
+    available.some((key) => Boolean(data[key]?.userId || data[key]?.name))
+  ) {
+    for (const key of available) {
+      columns.push({ key, data: data[key] || {} });
+    }
+    return columns;
+  }
+
   const takeKeyFor = (person: DisplayPerson): string | null => {
     for (const key of available) {
       if (used.has(key)) continue;

@@ -273,6 +273,17 @@ export interface UserManualSettings {
   updatedBy?: string;
 }
 
+export interface DepartmentHeadRule {
+  id: string;
+  /** Department value from departmentOptions */
+  department: string;
+  /** Label shown on the checkbox (defaults to department) */
+  label?: string;
+  /** Users added automatically as checkers when selected */
+  userIds: string[];
+  enabled: boolean;
+}
+
 export interface GlobalSettings {
   smtp: {
     host: string;
@@ -307,6 +318,8 @@ export interface GlobalSettings {
   driveAttachment?: DriveAttachmentSettings;
   driveConfig?: DriveConnectionSettings;
   memoListButtons?: MemoListButtonSettings;
+  /** Auto "department head" checker options shown in the memo form. */
+  departmentHeads?: DepartmentHeadRule[];
   updatedAt?: Date;
   updatedBy?: string;
 }

@@ -1,15 +1,22 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ApprovalGrid, SectionRenderer, AttachmentSection } from '@/components/memo-sections';
-import { MemoTemplate, User, Group, ApprovalGridConfig, AttachmentSectionConfig, MemoAttachment, Memo } from '@/types';
+import { MemoTemplate, User, Group, ApprovalGridConfig, AttachmentSectionConfig, MemoAttachment, Memo, DepartmentHeadRule } from '@/types';
 import { printMemo } from '@/lib/memo-pdf';
 import { orderFieldsWithAttachmentsLast } from '@/lib/field-order';
+import { subscribeToSettings } from '@/lib/settings';
+import { buildApprovalGridValue } from '@/lib/approval-grid-build';
+import {
+  DepartmentHeadSelection,
+  normalizeDepartmentHeadSelection,
+  getSelectedDepartmentHeadUserIds,
+} from '@/lib/department-heads';
 import { Eye, Mail, Printer, Save, X } from 'lucide-react';
 
 interface MemoDocumentFormProps {
@@ -44,6 +51,69 @@ export function MemoDocumentForm({
   const [memoNumber, setMemoNumber] = useState<string>('');
   // Mobile only: the preview is hidden by default and opens as an overlay.
   const [showMobilePreview, setShowMobilePreview] = useState(false);
+  const [departmentHeadRules, setDepartmentHeadRules] = useState<DepartmentHeadRule[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeToSettings((settings) => {
+      setDepartmentHeadRules(settings.departmentHeads || []);
+    });
+    return () => unsub();
+  }, []);
+
+  const autoHeadSelection = normalizeDepartmentHeadSelection(formData.__autoDeptHeads);
+  const selectedAutoHeadUserIds = getSelectedDepartmentHeadUserIds(departmentHeadRules, autoHeadSelection);
+  const enabledDepartmentHeads = departmentHeadRules.filter((rule) => rule.enabled);
+
+  const updateAutoHeadSelection = (next: DepartmentHeadSelection[]) => {
+    onChange('__autoDeptHeads', next);
+  };
+
+  const toggleDepartmentHead = (rule: DepartmentHeadRule, checked: boolean) => {
+    const next = autoHeadSelection.filter((item) => item.ruleId !== rule.id);
+    if (checked) {
+      next.push({
+        ruleId: rule.id,
+        // One name → select it automatically. Multiple names → start with none.
+        userIds: rule.userIds.length === 1 ? [rule.userIds[0]] : [],
+      });
+    }
+    next.sort(
+      (a, b) =>
+        departmentHeadRules.findIndex((r) => r.id === a.ruleId) -
+        departmentHeadRules.findIndex((r) => r.id === b.ruleId)
+    );
+    updateAutoHeadSelection(next);
+  };
+
+  const toggleDepartmentHeadUser = (ruleId: string, userId: string) => {
+    const next = autoHeadSelection.map((item) =>
+      item.ruleId === ruleId
+        ? {
+            ...item,
+            userIds: item.userIds.includes(userId)
+              ? item.userIds.filter((id) => id !== userId)
+              : [...item.userIds, userId],
+          }
+        : item
+    );
+    updateAutoHeadSelection(next);
+  };
+
+  const hasIncompleteDepartmentHead = autoHeadSelection.some((item) => {
+    const rule = departmentHeadRules.find((r) => r.id === item.ruleId);
+    return Boolean(rule && rule.userIds.length > 1 && item.userIds.length === 0);
+  });
+
+  const previewApprovalGrid = useMemo(() => {
+    if (!selectedTemplate) return undefined;
+    return buildApprovalGridValue({
+      formData,
+      template: selectedTemplate,
+      ownerUser,
+      users,
+      departmentHeads: departmentHeadRules,
+    }).grid;
+  }, [formData, selectedTemplate, ownerUser, users, departmentHeadRules]);
 
   useEffect(() => {
     if (!selectedTemplate && templates.length > 0) {
@@ -175,6 +245,79 @@ export function MemoDocumentForm({
                     <Input value={ownerUser?.department || ''} disabled className="bg-slate-50" />
                   ) : f.type === 'user_multiselect' ? (
                     <div className="space-y-1">
+                      {f.name === 'auditor' && enabledDepartmentHeads.length > 0 && (() => {
+                        const rawAuditor = value[f.name];
+                        const auditorIds: string[] = Array.isArray(rawAuditor) ? rawAuditor as string[] : [];
+                        return (
+                          <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2">
+                            <p className="text-xs font-semibold text-slate-600">หัวหน้าแผนกอัตโนมัติ</p>
+                            <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+                              {enabledDepartmentHeads.map((rule) => {
+                                const ruleUsers = rule.userIds
+                                  .map((uid) => users.find((u) => u.id === uid))
+                                  .filter((u): u is User => Boolean(u));
+                                const noUsers = ruleUsers.length === 0;
+                                const allInDropdown =
+                                  ruleUsers.length > 0 && ruleUsers.every((u) => auditorIds.includes(u.id));
+                                const checked = autoHeadSelection.some((item) => item.ruleId === rule.id);
+                                const disabled = noUsers || allInDropdown;
+                                return (
+                                  <label
+                                    key={rule.id}
+                                    className={`flex items-center gap-1.5 text-sm ${disabled ? 'text-slate-400' : 'cursor-pointer text-slate-700'}`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      disabled={disabled}
+                                      onChange={(e) => toggleDepartmentHead(rule, e.target.checked)}
+                                      className="h-4 w-4 rounded"
+                                    />
+                                    <span>{rule.label || rule.department}</span>
+                                    {noUsers && <span className="text-[11px]">(ยังไม่มีรายชื่อ)</span>}
+                                    {!noUsers && allInDropdown && <span className="text-[11px]">(มีใน Dropdown แล้ว)</span>}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                            {autoHeadSelection.map((selection) => {
+                              const rule = departmentHeadRules.find((r) => r.id === selection.ruleId);
+                              if (!rule || rule.userIds.length <= 1) return null;
+                              return (
+                                <div key={rule.id} className="space-y-1 pl-5">
+                                  <p className="text-[11px] text-slate-500">เลือกชื่อจากแผนก {rule.label || rule.department}</p>
+                                  <div className="flex flex-wrap gap-x-3 gap-y-1">
+                                    {rule.userIds.map((uid) => {
+                                      const u = users.find((candidate) => candidate.id === uid);
+                                      if (!u) return null;
+                                      const inDropdown = auditorIds.includes(uid);
+                                      const checked = selection.userIds.includes(uid);
+                                      return (
+                                        <label
+                                          key={uid}
+                                          className={`flex items-center gap-1 text-xs ${inDropdown ? 'text-slate-400' : 'text-slate-700'}`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            disabled={inDropdown}
+                                            onChange={() => toggleDepartmentHeadUser(rule.id, uid)}
+                                            className="h-3.5 w-3.5 rounded"
+                                          />
+                                          <span>
+                                            {u.displayName}
+                                            {inDropdown ? ' (มีใน Dropdown แล้ว)' : ''}
+                                          </span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                       <div className="flex flex-wrap gap-1">
                         {(() => {
                           const raw = value[f.name];
@@ -197,9 +340,12 @@ export function MemoDocumentForm({
                         onChange={(val) => {
                           const raw = value[f.name];
                           const selected: string[] = Array.isArray(raw) ? raw as string[] : [];
-                          if (val && !selected.includes(val)) {
-                            onChange(field.id, { ...value, [f.name]: [...selected, val] });
+                          if (!val || selected.includes(val)) return;
+                          if (f.name === 'auditor' && selectedAutoHeadUserIds.includes(val)) {
+                            alert('ชื่อนี้ถูกเลือกในหัวหน้าแผนกแล้ว กรุณาลบออกจากหัวหน้าแผนกก่อน');
+                            return;
                           }
+                          onChange(field.id, { ...value, [f.name]: [...selected, val] });
                         }}
                         options={(() => {
                           const raw = value[f.name];
@@ -409,7 +555,7 @@ export function MemoDocumentForm({
                   <SectionRenderer
                     key={field.id}
                     field={field}
-                    value={formData[field.id]}
+                    value={field.type === 'approval_grid' ? previewApprovalGrid : formData[field.id]}
                     formData={{
                       ...formData as Record<string, unknown>,
                       memoNumber: memoNumber,
@@ -438,7 +584,13 @@ export function MemoDocumentForm({
             <Save className="h-4 w-4 mr-1" />
             {creating && creatingAction === 'draft' ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}
           </Button>
-          <Button onClick={() => onSubmit('publish')} disabled={creating} className="bg-slate-900 hover:bg-slate-800 max-sm:order-first max-sm:w-full">
+          <Button onClick={() => {
+            if (hasIncompleteDepartmentHead) {
+              alert('กรุณาเลือกรายชื่อหัวหน้าแผนกอย่างน้อย 1 คนสำหรับแผนกที่เลือก');
+              return;
+            }
+            onSubmit('publish');
+          }} disabled={creating} className="bg-slate-900 hover:bg-slate-800 max-sm:order-first max-sm:w-full">
             <Mail className="h-4 w-4 mr-1" />
             {creating && creatingAction !== 'draft' ? 'กำลังสร้าง...' : 'สร้าง Memo และส่งอีเมล'}
           </Button>

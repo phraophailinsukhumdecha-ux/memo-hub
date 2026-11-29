@@ -39,7 +39,7 @@ import { subscribeToTemplates, createTemplate, updateTemplate, deleteTemplate, d
 import { subscribeToUsers, createUser, updateUser, deleteUser } from '@/lib/users';
 import { subscribeToSyslogs } from '@/lib/syslogs';
 import { logSettingUpdated } from '@/lib/event-logs';
-import { GlobalSettings, MemoTemplate, User, MemoField, MemoFieldType, Syslog, SheetImportConfig, DriveConnectionSettings, MemoListButtonSettings } from '@/types';
+import { GlobalSettings, MemoTemplate, User, MemoField, MemoFieldType, Syslog, SheetImportConfig, DriveConnectionSettings, MemoListButtonSettings, DepartmentHeadRule } from '@/types';
 import { SectionConfigEditor, SECTION_TYPES, TypographyEditor } from '@/components/section-editors';
 import { ImportSheetDialog, ImportUserRow } from '@/components/import-sheet-dialog';
 import { SectionRenderer } from '@/components/memo-sections';
@@ -78,6 +78,20 @@ function EmailVariableHint() {
     </div>
   );
 }
+
+const SETTINGS_SECTIONS = [
+  { value: 'syslog', label: 'Syslog' },
+  { value: 'users', label: 'ผู้ใช้' },
+  { value: 'department-heads', label: 'หัวหน้าแผนก' },
+  { value: 'master-data', label: 'ข้อมูลหลัก' },
+  { value: 'smtp', label: 'ตั้งค่าอีเมล' },
+  { value: 'email-format', label: 'เนื้อหาอีเมล' },
+  { value: 'templates', label: 'เทมเพลต' },
+  { value: 'deadline', label: 'Deadline' },
+  { value: 'manual', label: 'คู่มือการใช้งาน' },
+  { value: 'drive', label: 'ไฟล์แนบ / Drive' },
+  { value: 'memo-list', label: 'หน้า My Memo' },
+];
 
 export default function SettingsPage() {
   const { user } = useAuth();
@@ -144,8 +158,13 @@ export default function SettingsPage() {
   const [syslogCategory, setSyslogCategory] = useState('all');
   const [syslogSearch, setSyslogSearch] = useState('');
   const [syslogClearing, setSyslogClearing] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('syslog');
 
   // Master data state
+  const [deptHeadRules, setDeptHeadRules] = useState<DepartmentHeadRule[]>([]);
+  const [deptHeadSearch, setDeptHeadSearch] = useState<Record<string, string>>({});
+  const [showAllDepartments, setShowAllDepartments] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [isNewItemDialogOpen, setIsNewItemDialogOpen] = useState(false);
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [newItemField, setNewItemField] = useState<'position' | 'department' | 'clientSpecific' | 'vendorSpecific' | 'dfInternalAffairs'>('position');
@@ -160,6 +179,7 @@ export default function SettingsPage() {
     const loadData = async () => {
       const s = await getSettings();
       setSettings(s);
+      setDeptHeadRules(s.departmentHeads || []);
       if (s?.userManual?.approverManual) setApproverManualText(s.userManual.approverManual);
       if (s?.userManual?.creatorManual) setCreatorManualText(s.userManual.creatorManual);
       settingsLoadedRef.current = true;
@@ -211,6 +231,73 @@ export default function SettingsPage() {
     }
     seededRef.current = true;
   }, [templates, settings]);
+
+  const updateDeptHeadRule = (index: number, patch: Partial<DepartmentHeadRule>) => {
+    setDeptHeadRules((prev) => prev.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
+  };
+
+  const moveDeptHeadRule = (index: number, direction: -1 | 1) => {
+    setDeptHeadRules((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const addDeptHeadRule = (department?: string) => {
+    const used = new Set(deptHeadRules.map((rule) => rule.department));
+    const target = department || (settings.departmentOptions || []).find((dept) => !used.has(dept));
+    if (!target) {
+      alert('แผนกทั้งหมดถูกตั้งค่าไว้แล้ว');
+      return;
+    }
+    if (used.has(target)) {
+      alert('แผนกนี้ถูกตั้งค่าไว้แล้ว');
+      return;
+    }
+    setDeptHeadRules((prev) => [
+      ...prev,
+      {
+        id: `dept-${Date.now()}`,
+        department: target,
+        label: target,
+        userIds: [],
+        enabled: true,
+      },
+    ]);
+  };
+
+  const removeDeptHeadRule = (id: string) => {
+    setDeptHeadRules((prev) => prev.filter((rule) => rule.id !== id));
+  };
+
+  const toggleDeptHeadUser = (index: number, userId: string) => {
+    setDeptHeadRules((prev) =>
+      prev.map((rule, i) => {
+        if (i !== index) return rule;
+        return {
+          ...rule,
+          userIds: rule.userIds.includes(userId)
+            ? rule.userIds.filter((id) => id !== userId)
+            : [...rule.userIds, userId],
+        };
+      })
+    );
+  };
+
+  const handleSaveDepartmentHeads = async () => {
+    if (!user) return;
+    setSaving(true);
+    try {
+      await saveSettings({ departmentHeads: deptHeadRules }, user.id);
+      setSettings((prev) => ({ ...prev, departmentHeads: deptHeadRules }));
+      alert('บันทึกการตั้งค่าหัวหน้าแผนกสำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSaveSMTP = async () => {
     if (!settings || !user) return;
@@ -1012,18 +1099,31 @@ export default function SettingsPage() {
 
   return (
     <>
-      <Tabs defaultValue="syslog" className="space-y-4">
-        <TabsList className="max-sm:h-auto max-sm:flex-wrap max-sm:gap-1 max-sm:py-1">
-          <TabsTrigger value="syslog" className="flex items-center space-x-2"><Activity className="h-4 w-4 max-sm:hidden" /><span>Syslog</span></TabsTrigger>
-          <TabsTrigger value="users" className="flex items-center space-x-2"><Users className="h-4 w-4 max-sm:hidden" /><span>ผู้ใช้</span></TabsTrigger>
-          <TabsTrigger value="master-data" className="flex items-center space-x-2"><Settings2 className="h-4 w-4 max-sm:hidden" /><span>ข้อมูลหลัก</span></TabsTrigger>
-          <TabsTrigger value="smtp" className="flex items-center space-x-2"><Mail className="h-4 w-4 max-sm:hidden" /><span>ตั้งค่าอีเมล</span></TabsTrigger>
-          <TabsTrigger value="email-format" className="flex items-center space-x-2"><FileText className="h-4 w-4 max-sm:hidden" /><span>เนื้อหาอีเมล</span></TabsTrigger>
-          <TabsTrigger value="templates" className="flex items-center space-x-2"><FileText className="h-4 w-4 max-sm:hidden" /><span>เทมเพลต</span></TabsTrigger>
-          <TabsTrigger value="deadline" className="flex items-center space-x-2"><Clock className="h-4 w-4 max-sm:hidden" /><span>Deadline</span></TabsTrigger>
-          <TabsTrigger value="manual" className="flex items-center space-x-2"><HelpCircle className="h-4 w-4 max-sm:hidden" /><span>คู่มือการใช้งาน</span></TabsTrigger>
-          <TabsTrigger value="drive" className="flex items-center space-x-2"><Paperclip className="h-4 w-4 max-sm:hidden" /><span>ไฟล์แนบ / Drive</span></TabsTrigger>
-          <TabsTrigger value="memo-list" className="flex items-center space-x-2"><ListChecks className="h-4 w-4 max-sm:hidden" /><span>หน้า My Memo</span></TabsTrigger>
+      <Tabs value={settingsTab} onValueChange={setSettingsTab} className="space-y-4">
+        <div className="sm:hidden">
+          <Select value={settingsTab} onValueChange={setSettingsTab}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="เลือกหมวดการตั้งค่า" />
+            </SelectTrigger>
+            <SelectContent>
+              {SETTINGS_SECTIONS.map((section) => (
+                <SelectItem key={section.value} value={section.value}>{section.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <TabsList className="w-full max-sm:hidden flex-nowrap justify-start gap-0.5 overflow-x-auto [&>button]:shrink-0 [&>button]:px-2 [&>button]:text-xs">
+          <TabsTrigger value="syslog" className="flex items-center space-x-2"><Activity className="hidden h-4 w-4" /><span>Syslog</span></TabsTrigger>
+          <TabsTrigger value="users" className="flex items-center space-x-2"><Users className="hidden h-4 w-4" /><span>ผู้ใช้</span></TabsTrigger>
+          <TabsTrigger value="department-heads" className="flex items-center space-x-2"><Users className="hidden h-4 w-4" /><span>หัวหน้าแผนก</span></TabsTrigger>
+          <TabsTrigger value="master-data" className="flex items-center space-x-2"><Settings2 className="hidden h-4 w-4" /><span>ข้อมูลหลัก</span></TabsTrigger>
+          <TabsTrigger value="smtp" className="flex items-center space-x-2"><Mail className="hidden h-4 w-4" /><span>ตั้งค่าอีเมล</span></TabsTrigger>
+          <TabsTrigger value="email-format" className="flex items-center space-x-2"><FileText className="hidden h-4 w-4" /><span>เนื้อหาอีเมล</span></TabsTrigger>
+          <TabsTrigger value="templates" className="flex items-center space-x-2"><FileText className="hidden h-4 w-4" /><span>เทมเพลต</span></TabsTrigger>
+          <TabsTrigger value="deadline" className="flex items-center space-x-2"><Clock className="hidden h-4 w-4" /><span>Deadline</span></TabsTrigger>
+          <TabsTrigger value="manual" className="flex items-center space-x-2"><HelpCircle className="hidden h-4 w-4" /><span>คู่มือการใช้งาน</span></TabsTrigger>
+          <TabsTrigger value="drive" className="flex items-center space-x-2"><Paperclip className="hidden h-4 w-4" /><span>ไฟล์แนบ / Drive</span></TabsTrigger>
+          <TabsTrigger value="memo-list" className="flex items-center space-x-2"><ListChecks className="hidden h-4 w-4" /><span>หน้า My Memo</span></TabsTrigger>
         </TabsList>
 
         {/* Syslog */}
@@ -2269,6 +2369,225 @@ Deadline: {deadline}
               </CardContent>
             </Card>
           )}
+        </TabsContent>
+
+        {/* Department heads */}
+        <TabsContent value="department-heads">
+          <Card>
+            <CardHeader>
+              <CardTitle>หัวหน้าแผนก (ตัวเลือกอัตโนมัติ)</CardTitle>
+              <CardDescription>
+                กำหนดแผนกที่จะแสดงเป็น checkbox ในฟอร์มสร้าง Memo และรายชื่อที่จะถูกเพิ่มเป็นผู้ตรวจอัตโนมัติ
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-lg border bg-slate-50 p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAllDepartments((value) => !value)}
+                  className="flex w-full items-start justify-between gap-2 text-left sm:cursor-default"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-slate-700">แผนกทั้งหมด</p>
+                    <p className="text-xs text-slate-500">
+                      ตั้งค่าแล้ว {deptHeadRules.length} / {(settings.departmentOptions || []).length} แผนก
+                    </p>
+                  </div>
+                  <ChevronDown
+                    className={`mt-0.5 h-4 w-4 shrink-0 text-slate-500 transition-transform sm:hidden ${showAllDepartments ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                <div className={`mt-2 space-y-2 ${showAllDepartments ? 'block' : 'hidden sm:block'}`}>
+                  <Input
+                    className="h-8"
+                    placeholder="ค้นหาแผนก..."
+                    value={departmentFilter}
+                    onChange={(e) => setDepartmentFilter(e.target.value)}
+                  />
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                    {(settings.departmentOptions || [])
+                      .filter((department) =>
+                        department.toLowerCase().includes(departmentFilter.trim().toLowerCase())
+                      )
+                      .map((department) => {
+                        const configured = deptHeadRules.some((rule) => rule.department === department);
+                        return (
+                          <div
+                            key={department}
+                            className="flex min-w-0 items-center justify-between gap-2 rounded-full border bg-white px-2 py-1 text-xs text-slate-700"
+                          >
+                            <span className="truncate">{department}</span>
+                            {configured ? (
+                              <Badge className="shrink-0 border-green-200 bg-green-100 text-green-700">ตั้งค่าแล้ว</Badge>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 shrink-0 px-2 text-xs"
+                                onClick={() => addDeptHeadRule(department)}
+                              >
+                                + เพิ่ม
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    {(settings.departmentOptions || []).length === 0 && (
+                      <p className="col-span-2 text-xs text-slate-500">ยังไม่มีแผนกในข้อมูลหลัก</p>
+                    )}
+                    {(settings.departmentOptions || []).length > 0 &&
+                      (settings.departmentOptions || []).filter((department) =>
+                        department.toLowerCase().includes(departmentFilter.trim().toLowerCase())
+                      ).length === 0 && (
+                        <p className="col-span-2 text-xs text-slate-500">ไม่พบแผนกที่ค้นหา</p>
+                      )}
+                  </div>
+                </div>
+              </div>
+
+              {deptHeadRules.length === 0 && (
+                <p className="rounded-lg border bg-slate-50 p-4 text-sm text-slate-600">
+                  ยังไม่มีการตั้งค่า — กด &quot;เพิ่มแผนก&quot; เพื่อเริ่มต้น
+                </p>
+              )}
+
+              {deptHeadRules.map((rule, index) => {
+                const usedByOthers = new Set(
+                  deptHeadRules.filter((_, i) => i !== index).map((r) => r.department)
+                );
+                const userSearch = (deptHeadSearch[rule.id] || '').trim().toLowerCase();
+                const visibleUsers = users.filter((u) => {
+                  if (!userSearch) return true;
+                  return (
+                    (u.displayName || '').toLowerCase().includes(userSearch) ||
+                    (u.username || '').toLowerCase().includes(userSearch) ||
+                    (u.department || '').toLowerCase().includes(userSearch)
+                  );
+                });
+                return (
+                  <div key={rule.id} className="space-y-3 rounded-lg border p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-2 text-sm text-slate-700 max-sm:order-1">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) => updateDeptHeadRule(index, { enabled: e.target.checked })}
+                          className="h-4 w-4 rounded"
+                        />
+                        เปิดใช้
+                      </label>
+                      <div className="w-44 max-sm:order-3 max-sm:w-full">
+                        <Select
+                          value={rule.department}
+                          onValueChange={(value) =>
+                            updateDeptHeadRule(index, {
+                              department: value,
+                              label: !rule.label || rule.label === rule.department ? value : rule.label,
+                            })
+                          }
+                        >
+                          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {(settings.departmentOptions || []).map((department) => (
+                              <SelectItem
+                                key={department}
+                                value={department}
+                                disabled={usedByOthers.has(department)}
+                              >
+                                {department}{usedByOthers.has(department) ? ' (ตั้งค่าแล้ว)' : ''}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Input
+                        className="w-44 max-sm:order-4 max-sm:w-full"
+                        placeholder="ชื่อที่แสดงบนฟอร์ม"
+                        value={rule.label || ''}
+                        onChange={(e) => updateDeptHeadRule(index, { label: e.target.value })}
+                      />
+                      <div className="ml-auto flex items-center gap-1 max-sm:order-2">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => moveDeptHeadRule(index, -1)}
+                          disabled={index === 0}
+                          title="เลื่อนขึ้น"
+                        >
+                          <ChevronUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => moveDeptHeadRule(index, 1)}
+                          disabled={index === deptHeadRules.length - 1}
+                          title="เลื่อนลง"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-red-500 hover:text-red-600"
+                          onClick={() => removeDeptHeadRule(rule.id)}
+                          title="ลบ"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label className="text-xs">รายชื่อที่ถูกเพิ่มเป็นผู้ตรวจอัตโนมัติ</Label>
+                      <Input
+                        className="h-8"
+                        placeholder="ค้นหาชื่อ / แผนก..."
+                        value={deptHeadSearch[rule.id] || ''}
+                        onChange={(e) =>
+                          setDeptHeadSearch((prev) => ({ ...prev, [rule.id]: e.target.value }))
+                        }
+                      />
+                      <div className="max-h-44 space-y-1 overflow-y-auto rounded border p-2">
+                        {users.length === 0 && (
+                          <p className="py-2 text-center text-xs text-slate-500">ยังไม่มีผู้ใช้</p>
+                        )}
+                        {users.length > 0 && visibleUsers.length === 0 && (
+                          <p className="py-2 text-center text-xs text-slate-500">ไม่พบรายชื่อ</p>
+                        )}
+                        {visibleUsers.map((u) => (
+                          <label key={u.id} className="flex items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={rule.userIds.includes(u.id)}
+                              onChange={() => toggleDeptHeadUser(index, u.id)}
+                              className="h-4 w-4 rounded"
+                            />
+                            <span>{u.displayName}</span>
+                            <span className="text-xs text-slate-400">{u.department || '-'}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {rule.userIds.length === 0 && (
+                        <p className="text-xs text-amber-600">
+                          ยังไม่มีรายชื่อ — checkbox ของแผนกนี้จะถูกปิดในหน้าสร้าง Memo
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => addDeptHeadRule()}>
+                  <Plus className="mr-1 h-4 w-4" />เพิ่มแผนก
+                </Button>
+                <Button onClick={handleSaveDepartmentHeads} disabled={saving}>
+                  <Save className="mr-1 h-4 w-4" />{saving ? 'กำลังบันทึก...' : 'บันทึก'}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* Users */}

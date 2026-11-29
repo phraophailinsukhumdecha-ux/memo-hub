@@ -342,8 +342,8 @@ export function ApprovalGrid({ config, value = {}, onChange, readonly, memoType,
     let resolvedName = colData.name || '';
     let resolvedTitle = colData.signerTitle || '';
     if (assigned) {
-      resolvedName = assigned.displayName;
-      resolvedTitle = assigned.position || '';
+      resolvedName = colData.name || assigned.displayName;
+      resolvedTitle = colData.signerTitle || assigned.position || '';
     }
 
     const placeholderSelect = assigned?.roleType === 'auditor' ? 'เลือกผู้ตรวจสอบ' : 'เลือกผู้อนุมัติ';

@@ -31,7 +31,7 @@ import { isUserNextApprover, hasUserActed, getNextApprovalColumn, canUserActOnMe
 import { formatActionDate, formatActionTime } from '@/lib/datetime';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
 import { isMemoCcForUser } from '@/lib/memo-cc';
-import { orderApprovalAssignees } from '@/lib/approval-order';
+import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { UserManualDialog } from '@/components/user-manual-dialog';
 
@@ -703,40 +703,24 @@ export default function HomePage() {
         const auditorUserIds: string[] = Array.isArray(rawAuditor) ? rawAuditor as string[] : (rawAuditor ? [rawAuditor] : []);
         const gridField = selectedTemplate.fields.find((f) => f.type === 'approval_grid');
         if (gridField) {
-          const grid = (formData[gridField.id] as Record<string, { name?: string; userId?: string; signerTitle?: string; colTitle?: string; date?: string; time?: string }>) || {};
-          const gridCfg = (gridField.fieldConfig || {}) as { columns?: { title: string }[] };
-          const colTitles = (gridCfg.columns || []).map((c) => c.title || 'อนุมัติ');
-          const todayStr = formatActionDate();
-          const timeStr = formatActionTime();
-          const today = { date: todayStr, time: timeStr };
-          let idx = 0;
-          const newGrid: typeof grid = {};
-          // col_0: owner (ผู้ขออนุมัติ)
-          if (user) {
-            newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: user.displayName, userId: user.id, signerTitle: user.position || '', colTitle: 'ผู้ขออนุมัติ' };
-            idx++;
-          }
-          // col_1+: Checked by (ผู้ตรวจสอบ) — pinned names last
-          const orderedAssignees = orderApprovalAssignees(
-            auditorUserIds.map((id) => allUsers.find((u) => u.id === id)).filter((u): u is User => Boolean(u)),
-            attnToUserIds.map((id) => allUsers.find((u) => u.id === id)).filter((u): u is User => Boolean(u))
-          );
-          if (user && orderedAssignees.approvers.some((u) => u.id === user.id)) {
+          const existingGrid = (formData[gridField.id] as Record<string, {
+            name?: string; userId?: string; signerTitle?: string; colTitle?: string; date?: string; time?: string;
+          }>) || {};
+          const built = buildApprovalGridValue({
+            formData,
+            template: selectedTemplate,
+            ownerUser: user,
+            users: allUsers,
+            departmentHeads: memoListSettings?.departmentHeads,
+            existingGrid,
+          });
+          if (user && built.approvers.some((u) => u.id === user.id)) {
             throw new Error(
               'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — เลือกได้เฉพาะผู้ตรวจสอบ'
             );
           }
-          for (const audUser of orderedAssignees.checkers) {
-            newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: audUser.displayName, userId: audUser.id, signerTitle: audUser.position || '', colTitle: 'ผู้ตรวจสอบ' };
-            idx++;
-          }
-          // col_n+: ATTN TO (ผู้อนุมัติ) — pinned names last
-          for (const attnUser of orderedAssignees.approvers) {
-            newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: attnUser.displayName, userId: attnUser.id, signerTitle: attnUser.position || '', colTitle: 'ผู้อนุมัติ' };
-            idx++;
-          }
           // CC users get email only — no grid columns
-          formData[gridField.id] = newGrid;
+          formData[gridField.id] = built.grid;
         }
       }
 

@@ -38,15 +38,24 @@ import { printMemo } from '@/lib/memo-pdf';
 import { formatActionDate, formatActionTime } from '@/lib/datetime';
 import { orderFieldsWithAttachmentsLast } from '@/lib/field-order';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
-import { orderApprovalAssignees } from '@/lib/approval-order';
+import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { getApprovalRecipients, isCheckerColumn } from '@/lib/approval-flow';
-import { Memo, MemoTemplate, User } from '@/types';
+import { subscribeToSettings } from '@/lib/settings';
+import { Memo, MemoTemplate, User, DepartmentHeadRule } from '@/types';
 import { resolveTypography } from '@/lib/typography';
-import { formatDate, DateTimeCell } from '@/utils/cn';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { SectionRenderer } from '@/components/memo-sections';
 import { MemoRemarks } from '@/components/memo-remarks';
 import { ListPagination } from '@/components/list-pagination';
+
+function CompactDateTime({ date }: { date: Date }) {
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear() + 543;
+  const hour = String(date.getHours()).padStart(2, '0');
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  return <span className="whitespace-nowrap text-xs">{`${day}/${month}/${year} ${hour}:${minute}`}</span>;
+}
 
 export default function MemosPage() {
   const { user, isAdmin } = useAuth();
@@ -63,6 +72,7 @@ export default function MemosPage() {
   const [creating, setCreating] = useState(false);
   const [creatingAction, setCreatingAction] = useState<'publish' | 'draft'>('publish');
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [departmentHeads, setDepartmentHeads] = useState<DepartmentHeadRule[]>([]);
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [selectedMemo, setSelectedMemo] = useState<Memo | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -99,10 +109,15 @@ export default function MemosPage() {
       setAllUsers(data);
     });
 
+    const unsubscribeSettings = subscribeToSettings((settings) => {
+      setDepartmentHeads(settings.departmentHeads || []);
+    });
+
     return () => {
       unsubscribeMemos();
       unsubscribeTemplates();
       unsubscribeUsers();
+      unsubscribeSettings();
     };
   }, [user]);
 
@@ -243,47 +258,25 @@ export default function MemosPage() {
       const formData = { ...sectionFormData };
 
       // Ensure approval grid columns are populated from ATTN TO / Auditor before saving
-      const gridRowField = selectedTemplateObj.fields.find((f) => f.type === 'form_row');
-      if (gridRowField) {
-        const formRowData = (formData[gridRowField.id] as Record<string, string>) || {};
-        const rawAttnTo = formRowData.attnTo;
-        const attnToUserIds: string[] = Array.isArray(rawAttnTo) ? rawAttnTo as string[] : (rawAttnTo ? [rawAttnTo] : []);
-        const rawAuditor = formRowData.auditor;
-        const auditorUserIds: string[] = Array.isArray(rawAuditor) ? rawAuditor as string[] : (rawAuditor ? [rawAuditor] : []);
-        const gridField = selectedTemplateObj.fields.find((f) => f.type === 'approval_grid');
-        if (gridField) {
-          const grid = (formData[gridField.id] as Record<string, { name?: string; userId?: string; signerTitle?: string; colTitle?: string; date?: string; time?: string }>) || {};
-          const gridCfg = (gridField.fieldConfig || {}) as { columns?: { title: string }[] };
-          const colTitles = (gridCfg.columns || []).map((c) => c.title || 'อนุมัติ');
-          const todayStr = formatActionDate();
-          const timeStr = formatActionTime();
-          const today = { date: todayStr, time: timeStr };
-          let idx = 0;
-          const newGrid: typeof grid = {};
-          // col_0: owner (ผู้ขออนุมัติ)
-          newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: user.displayName, userId: user.id, signerTitle: user.position || '', colTitle: 'ผู้ขออนุมัติ' };
-          idx++;
-          // col_1+: Checked by (ผู้ตรวจสอบ) — pinned names last
-          const orderedAssignees = orderApprovalAssignees(
-            auditorUserIds.map((id) => allUsers.find((u) => u.id === id)).filter((u): u is User => Boolean(u)),
-            attnToUserIds.map((id) => allUsers.find((u) => u.id === id)).filter((u): u is User => Boolean(u))
+      const gridField = selectedTemplateObj.fields.find((f) => f.type === 'approval_grid');
+      if (gridField) {
+        const existingGrid = (formData[gridField.id] as Record<string, {
+          name?: string; userId?: string; signerTitle?: string; colTitle?: string; date?: string; time?: string;
+        }>) || {};
+        const built = buildApprovalGridValue({
+          formData,
+          template: selectedTemplateObj,
+          ownerUser: user,
+          users: allUsers,
+          departmentHeads,
+          existingGrid,
+        });
+        if (built.approvers.some((u) => u.id === user.id)) {
+          throw new Error(
+            'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — เลือกได้เฉพาะผู้ตรวจสอบ'
           );
-          if (orderedAssignees.approvers.some((u) => u.id === user.id)) {
-            throw new Error(
-              'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — เลือกได้เฉพาะผู้ตรวจสอบ'
-            );
-          }
-          for (const audUser of orderedAssignees.checkers) {
-            newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: audUser.displayName, userId: audUser.id, signerTitle: audUser.position || '', colTitle: 'ผู้ตรวจสอบ' };
-            idx++;
-          }
-          // col_n+: ATTN TO (ผู้อนุมัติ) — pinned names last
-          for (const attnUser of orderedAssignees.approvers) {
-            newGrid[`col_${idx}`] = { ...grid[`col_${idx}`], ...today, name: attnUser.displayName, userId: attnUser.id, signerTitle: attnUser.position || '', colTitle: 'ผู้อนุมัติ' };
-            idx++;
-          }
-          formData[gridField.id] = newGrid;
         }
+        formData[gridField.id] = built.grid;
       }
 
       let memoId: string;
@@ -473,16 +466,16 @@ export default function MemosPage() {
       </div>
 
       <div className="rounded-lg border bg-white max-sm:hidden">
-          <Table>
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-44 whitespace-nowrap">เลขที่ Memo</TableHead>
-                <TableHead className="w-48 whitespace-nowrap">หัวข้อ</TableHead>
-                <TableHead className="w-32 whitespace-nowrap">สถานะ</TableHead>
-                <TableHead className="w-52 whitespace-nowrap hidden md:table-cell">ผู้สร้าง</TableHead>
-                <TableHead className="w-44 whitespace-nowrap hidden md:table-cell">วันที่สร้าง</TableHead>
-                <TableHead className="w-44 whitespace-nowrap hidden md:table-cell">Deadline</TableHead>
-                <TableHead className="w-32"></TableHead>
+                <TableHead className="w-[14%] whitespace-nowrap">เลขที่ Memo</TableHead>
+                <TableHead>หัวข้อ</TableHead>
+                <TableHead className="w-[9%] whitespace-nowrap">สถานะ</TableHead>
+                <TableHead className="w-[13%] whitespace-nowrap hidden md:table-cell">ผู้สร้าง</TableHead>
+                <TableHead className="w-[13%] whitespace-nowrap hidden md:table-cell">วันที่สร้าง</TableHead>
+                <TableHead className="w-[13%] whitespace-nowrap hidden md:table-cell">Deadline</TableHead>
+                <TableHead className="w-[18%]"></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -496,11 +489,15 @@ export default function MemosPage() {
                 pageMemos.map((memo) => (
                   <TableRow key={memo.id}>
                     <TableCell className="font-mono text-sm whitespace-nowrap cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>{memo.id}</TableCell>
-                    <TableCell className="font-medium whitespace-nowrap cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>{getMemoDisplaySubject(memo)}</TableCell>
+                    <TableCell className="font-medium cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>
+                      <div className="truncate">{getMemoDisplaySubject(memo)}</div>
+                    </TableCell>
                     <TableCell>{getStatusBadge(memo.status)}</TableCell>
-                    <TableCell className="whitespace-nowrap hidden md:table-cell">{memo.ownerName}</TableCell>
-                    <TableCell className="whitespace-nowrap hidden md:table-cell"><DateTimeCell date={memo.createdAt} /></TableCell>
-                    <TableCell className="whitespace-nowrap hidden md:table-cell">{memo.status === 'draft' ? '—' : <DateTimeCell date={memo.deadlineAt} />}</TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <div className="truncate">{memo.ownerName}</div>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell"><CompactDateTime date={memo.createdAt} /></TableCell>
+                    <TableCell className="hidden md:table-cell">{memo.status === 'draft' ? '—' : <CompactDateTime date={memo.deadlineAt} />}</TableCell>
                     <TableCell>
                       <div className="flex items-center space-x-1">
                         {memo.status === 'draft' && memo.ownerId === user?.id ? (

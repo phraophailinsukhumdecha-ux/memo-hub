@@ -47,10 +47,14 @@ export function movePinnedLast<T extends NamedPerson>(
 
 export function orderApprovalAssignees<T extends NamedPerson>(
   checkers: T[],
-  approvers: T[]
+  approvers: T[],
+  options?: { pinCheckers?: boolean }
 ): { checkers: T[]; approvers: T[] } {
   return {
-    checkers: movePinnedLast(checkers, PINNED_LAST_CHECKER_ID, PINNED_LAST_CHECKER_NAME, 1),
+    checkers:
+      options?.pinCheckers === false
+        ? checkers
+        : movePinnedLast(checkers, PINNED_LAST_CHECKER_ID, PINNED_LAST_CHECKER_NAME, 1),
     approvers: movePinnedLast(approvers, PINNED_LAST_APPROVER_ID, PINNED_LAST_APPROVER_NAME, 2),
   };
 }
