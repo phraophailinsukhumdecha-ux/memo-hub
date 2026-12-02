@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { FileText, CheckCircle, Clock, XCircle, ArrowRight, Users } from 'lucide-react';
+import { FileText, CheckCircle, Clock, XCircle, ArrowRight, Users, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useDashboardTitle } from '@/app/dashboard/layout';
 import { subscribeToMemos } from '@/lib/memos';
@@ -12,6 +12,7 @@ import { subscribeToEventLogs } from '@/lib/event-logs';
 import { subscribeToUsers } from '@/lib/users';
 import { isUserOnline } from '@/lib/presence';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
+import { isUrgentMemo } from '@/lib/urgent';
 import { Memo, EventLog, User } from '@/types';
 import { formatDate, formatTime, DateTimeCell } from '@/utils/cn';
 import {
@@ -73,6 +74,12 @@ export default function DashboardPage() {
     cancel: memos.filter((m) => m.status === 'cancel').length,
   };
 
+  const urgentMemos = memos.filter((memo) => isUrgentMemo(memo) && memo.status !== 'draft');
+  const urgentTotal = urgentMemos.length;
+  const urgentWaiting = urgentMemos.filter(
+    (memo) => memo.status === 'new' || memo.status === 'waiting'
+  ).length;
+
   const statusData = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const m of memos) counts[m.status] = (counts[m.status] || 0) + 1;
@@ -133,7 +140,30 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6 max-sm:grid-cols-2 max-sm:gap-2">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 max-sm:grid-cols-2 max-sm:gap-2">
+            <Card className="col-span-2 border-red-200 bg-gradient-to-br from-red-50 to-orange-50">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="text-sm font-medium text-red-800">Memo ด่วน</CardTitle>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white/70 px-2 py-0.5 text-[11px] font-medium text-red-700">
+                    <AlertTriangle className="h-3 w-3" />
+                    Urgent
+                  </span>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-lg border border-red-100 bg-white/70 px-3 py-2">
+                    <p className="text-xs text-red-700/80">ทั้งหมด</p>
+                    <p className="text-3xl font-bold text-red-600">{urgentTotal}</p>
+                  </div>
+                  <div className="rounded-lg border border-red-100 bg-white/70 px-3 py-2">
+                    <p className="text-xs text-red-700/80">รออนุมัติ</p>
+                    <p className="text-3xl font-bold text-red-600">{urgentWaiting}</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium">Memo ทั้งหมด</CardTitle>

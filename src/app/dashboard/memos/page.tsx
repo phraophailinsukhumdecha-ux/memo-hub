@@ -38,6 +38,7 @@ import { printMemo } from '@/lib/memo-pdf';
 import { formatActionDate, formatActionTime } from '@/lib/datetime';
 import { orderFieldsWithAttachmentsLast } from '@/lib/field-order';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
+import { getMemoUrgentDays } from '@/lib/urgent';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { getApprovalRecipients, isCheckerColumn } from '@/lib/approval-flow';
 import { subscribeToSettings } from '@/lib/settings';
@@ -488,7 +489,19 @@ export default function MemosPage() {
               ) : (
                 pageMemos.map((memo) => (
                   <TableRow key={memo.id}>
-                    <TableCell className="font-mono text-sm whitespace-nowrap cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>{memo.id}</TableCell>
+                    <TableCell className="font-mono text-sm whitespace-nowrap cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>
+                      <div className="flex items-center gap-1.5">
+                        {memo.id}
+                        {getMemoUrgentDays(memo) !== null && (
+                          <span
+                            title={`ขออนุมัติเร่งด่วน ${getMemoUrgentDays(memo)} วัน`}
+                            className="text-[11px] font-semibold text-red-600"
+                          >
+                            ด่วน
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell className="font-medium cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>
                       <div className="truncate">{getMemoDisplaySubject(memo)}</div>
                     </TableCell>
@@ -581,7 +594,17 @@ export default function MemosPage() {
                   className="min-w-0 flex-1 text-left"
                   onClick={() => openMemoDetail(memo)}
                 >
-                  <p className="font-mono text-xs text-slate-500">{memo.id}</p>
+                  <p className="flex items-center gap-1.5 font-mono text-xs text-slate-500">
+                    {memo.id}
+                    {getMemoUrgentDays(memo) !== null && (
+                      <span
+                        title={`ขออนุมัติเร่งด่วน ${getMemoUrgentDays(memo)} วัน`}
+                        className="text-[11px] font-semibold text-red-600"
+                      >
+                        ด่วน
+                      </span>
+                    )}
+                  </p>
                   <p className="truncate text-sm font-medium text-slate-900">{getMemoDisplaySubject(memo)}</p>
                 </button>
                 <div className="shrink-0">{getStatusBadge(memo.status)}</div>
