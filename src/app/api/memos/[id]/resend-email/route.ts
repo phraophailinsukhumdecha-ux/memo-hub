@@ -17,6 +17,7 @@ import {
   replaceEmailVariables,
   DEFAULT_APPROVER_SUBJECT,
   DEFAULT_APPROVER_BODY,
+  applyUrgentEmail,
 } from '@/lib/email-variables';
 import { logApiError } from '@/lib/logger';
 import type { Memo, MemoTemplate, MemoTypography, User } from '@/types';
@@ -167,8 +168,15 @@ export async function POST(
         approverName: names,
         memoLink: viewUrl,
       });
-      const subject = replaceEmailVariables(subjectTemplate, vars);
-      const bodyText = replaceEmailVariables(bodyTemplate, vars);
+      const urgentClosed = applyUrgentEmail({
+        subject: replaceEmailVariables(subjectTemplate, vars),
+        body: replaceEmailVariables(bodyTemplate, vars),
+        vars,
+        subjectPrefix: emailFormat.urgentCcSubjectPrefix,
+        footer: emailFormat.urgentCcFooter,
+      });
+      const subject = urgentClosed.subject;
+      const bodyText = urgentClosed.body;
       const html = buildEmailHtml({ subject, bodyText, summaryHtml, viewUrl, baseUrl, typography });
       const to = selected.map((recipient) => recipient.email).join(', ');
 
@@ -211,8 +219,15 @@ export async function POST(
           approverName: recipient.name,
           memoLink: viewUrl,
         });
-        const subject = replaceEmailVariables(subjectTemplate, vars);
-        const bodyText = replaceEmailVariables(bodyTemplate, vars);
+        const urgentOpen = applyUrgentEmail({
+          subject: replaceEmailVariables(subjectTemplate, vars),
+          body: replaceEmailVariables(bodyTemplate, vars),
+          vars,
+          subjectPrefix: emailFormat.urgentInitialSubjectPrefix,
+          footer: emailFormat.urgentInitialFooter,
+        });
+        const subject = urgentOpen.subject;
+        const bodyText = urgentOpen.body;
         const html = buildEmailHtml({
           subject,
           bodyText,

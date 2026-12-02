@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { ListPagination } from '@/components/list-pagination';
-import { Plus, Printer, Trash2, CheckCircle, Clock, FileText, LogOut, Mail, X, XCircle, Pencil, Copy, Search, HelpCircle } from 'lucide-react';
+import { Plus, Printer, Trash2, CheckCircle, Clock, FileText, LogOut, Mail, X, XCircle, Pencil, Copy, Search, HelpCircle, Megaphone } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { subscribeToMemos, approveMemo, rejectMemo, cancelMemo, createMemo, updateMemoDraft, deleteMemos } from '@/lib/memos';
 import { subscribeToTemplates } from '@/lib/templates';
@@ -34,6 +34,7 @@ import { isMemoCcForUser } from '@/lib/memo-cc';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { UserManualDialog } from '@/components/user-manual-dialog';
+import { AnnouncementDialog } from '@/components/announcement-dialog';
 
 /** Keep one row per memo even if a data source ever returns duplicates. */
 function dedupeMemos(list: Memo[]): Memo[] {
@@ -77,6 +78,7 @@ export default function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [mineStatusFilter, setMineStatusFilter] = useState('all');
   const [isManualOpen, setIsManualOpen] = useState(false);
+  const [isAnnouncementOpen, setIsAnnouncementOpen] = useState(false);
   const [pendingPage, setPendingPage] = useState(1);
   const [minePage, setMinePage] = useState(1);
   const [ccPage, setCcPage] = useState(1);
@@ -941,6 +943,18 @@ export default function HomePage() {
           </div>
         </div>
         <div className="flex items-center gap-2 max-sm:gap-1">
+          <Button
+            variant="outline"
+            size="icon"
+            className="relative h-9 w-9"
+            onClick={() => setIsAnnouncementOpen(true)}
+            title="ประกาศ"
+          >
+            <Megaphone className="h-4 w-4" />
+            {memoListSettings?.announcement?.enabled && (
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
+            )}
+          </Button>
           {isListButtonEnabled('selectMode') && (
           <Button
             variant={isSelectMode ? 'default' : 'outline'}
@@ -1235,6 +1249,7 @@ export default function HomePage() {
         onOpenChange={setIsManualOpen}
         isApprover={isApproveUser}
       />
+      <AnnouncementDialog open={isAnnouncementOpen} onOpenChange={setIsAnnouncementOpen} />
       {/* Mobile bottom navigation (approvers) */}
       {isApproveUser && (
         <nav className="sm:hidden fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)]">

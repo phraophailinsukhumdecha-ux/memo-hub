@@ -273,6 +273,14 @@ export interface UserManualSettings {
   updatedBy?: string;
 }
 
+export interface Announcement {
+  title: string;
+  content: string;
+  /** Date shown to users (YYYY-MM-DD). */
+  date?: string;
+  enabled: boolean;
+}
+
 export interface DepartmentHeadRule {
   id: string;
   /** Department value from departmentOptions */
@@ -305,6 +313,14 @@ export interface GlobalSettings {
     approverBody?: string;
     ccSubject?: string;
     ccBody?: string;
+    urgentInitialSubjectPrefix?: string;
+    urgentInitialFooter?: string;
+    urgentOwnerSubjectPrefix?: string;
+    urgentOwnerFooter?: string;
+    urgentApproverSubjectPrefix?: string;
+    urgentApproverFooter?: string;
+    urgentCcSubjectPrefix?: string;
+    urgentCcFooter?: string;
   };
   deadlineDays: number;
   positionOptions: string[];
@@ -320,6 +336,7 @@ export interface GlobalSettings {
   memoListButtons?: MemoListButtonSettings;
   /** Auto "department head" checker options shown in the memo form. */
   departmentHeads?: DepartmentHeadRule[];
+  announcement?: Announcement;
   updatedAt?: Date;
   updatedBy?: string;
 }

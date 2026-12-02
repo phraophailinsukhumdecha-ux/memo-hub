@@ -11,6 +11,7 @@ import {
   DEFAULT_APPROVER_BODY,
   DEFAULT_CC_SUBJECT,
   DEFAULT_CC_BODY,
+  applyUrgentEmail,
 } from '@/lib/email-variables';
 import {
   buildCompactMemoHtml,
@@ -41,6 +42,10 @@ interface EmailFormat {
   approverBody?: string;
   ccSubject?: string;
   ccBody?: string;
+  urgentInitialSubjectPrefix?: string;
+  urgentInitialFooter?: string;
+  urgentCcSubjectPrefix?: string;
+  urgentCcFooter?: string;
 }
 
 const ERR = {
@@ -519,8 +524,15 @@ export async function POST(request: NextRequest) {
           recipient_name: approverName,
           memo_link: viewUrl,
         };
-        const subject = replaceEmailVariables(subjectTemplate, vars);
-        const bodyText = replaceEmailVariables(bodyTemplate, vars);
+        const urgentInitial = applyUrgentEmail({
+          subject: replaceEmailVariables(subjectTemplate, vars),
+          body: replaceEmailVariables(bodyTemplate, vars),
+          vars,
+          subjectPrefix: emailFormat?.urgentInitialSubjectPrefix,
+          footer: emailFormat?.urgentInitialFooter,
+        });
+        const subject = urgentInitial.subject;
+        const bodyText = urgentInitial.body;
 
         const bodyHtml = bodyText
           .split('\n')
@@ -604,8 +616,15 @@ export async function POST(request: NextRequest) {
           recipient_name: recipientLabel,
           memo_link: viewUrl,
         };
-        const subject = replaceEmailVariables(ccSubjectTemplate, vars);
-        const bodyText = replaceEmailVariables(ccBodyTemplate, vars);
+        const urgentCc = applyUrgentEmail({
+          subject: replaceEmailVariables(ccSubjectTemplate, vars),
+          body: replaceEmailVariables(ccBodyTemplate, vars),
+          vars,
+          subjectPrefix: emailFormat?.urgentCcSubjectPrefix,
+          footer: emailFormat?.urgentCcFooter,
+        });
+        const subject = urgentCc.subject;
+        const bodyText = urgentCc.body;
         const bodyHtml = bodyText
           .split('\n')
           .map((line) => `<p style="margin:4px 0;">${line || '&nbsp;'}</p>`)

@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ApprovalGrid, SectionRenderer, AttachmentSection } from '@/components/memo-sections';
 import { MemoTemplate, User, Group, ApprovalGridConfig, AttachmentSectionConfig, MemoAttachment, Memo, DepartmentHeadRule } from '@/types';
 import { printMemo } from '@/lib/memo-pdf';
@@ -103,6 +104,9 @@ export function MemoDocumentForm({
     const rule = departmentHeadRules.find((r) => r.id === item.ruleId);
     return Boolean(rule && rule.userIds.length > 1 && item.userIds.length === 0);
   });
+
+  const urgentDays = Number(formData.__urgentDays) || 0;
+  const isUrgent = Boolean(formData.__urgentDays) && urgentDays > 0;
 
   const previewApprovalGrid = useMemo(() => {
     if (!selectedTemplate) return undefined;
@@ -573,6 +577,32 @@ export function MemoDocumentForm({
 
         {/* Footer */}
         <div className="shrink-0 bg-white border-t px-6 py-4 flex items-center justify-end gap-2 max-sm:flex-wrap max-sm:px-3 max-sm:py-3">
+          <div className="mr-auto flex flex-wrap items-center gap-2 max-sm:order-first max-sm:w-full">
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={formData.__urgentDays !== undefined && formData.__urgentDays !== null}
+                onChange={(e) => onChange('__urgentDays', e.target.checked ? '' : undefined)}
+                className="h-4 w-4 rounded"
+              />
+              ขออนุมัติแบบเร่งด่วน
+            </label>
+            {formData.__urgentDays !== undefined && formData.__urgentDays !== null && (
+              <Select
+                value={String(formData.__urgentDays || '')}
+                onValueChange={(value) => onChange('__urgentDays', Number(value))}
+              >
+                <SelectTrigger className="h-8 w-44 max-sm:w-full">
+                  <SelectValue placeholder="เลือกจำนวนวัน" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="3">3 Days</SelectItem>
+                  <SelectItem value="7">7 Days</SelectItem>
+                  <SelectItem value="14">14 Days</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </div>
           <Button variant="outline" onClick={handlePreviewPrint} disabled={creating} className="max-sm:hidden">
             <Printer className="h-4 w-4 mr-1" />
             พิมพ์ / พรีวิว
@@ -587,6 +617,10 @@ export function MemoDocumentForm({
           <Button onClick={() => {
             if (hasIncompleteDepartmentHead) {
               alert('กรุณาเลือกรายชื่อหัวหน้าแผนกอย่างน้อย 1 คนสำหรับแผนกที่เลือก');
+              return;
+            }
+            if (formData.__urgentDays !== undefined && formData.__urgentDays !== null && !urgentDays) {
+              alert('กรุณาเลือกระยะเวลาอนุมัติเร่งด่วน (3 / 7 / 14 วัน)');
               return;
             }
             onSubmit('publish');

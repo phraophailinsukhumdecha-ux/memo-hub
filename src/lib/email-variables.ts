@@ -33,6 +33,7 @@ export const EMAIL_VARIABLES: EmailVariableDefinition[] = [
   { key: 'action_label', label: 'การดำเนินการ (อนุมัติ/ถูกปฏิเสธ)' },
   { key: 'remark', label: 'หมายเหตุ / เหตุผล' },
   { key: 'acted_at', label: 'เวลาที่ดำเนินการ' },
+  { key: 'urgent_days', label: 'จำนวนวันอนุมัติเร่งด่วน' },
 ];
 
 export interface EmailVariableContext {
@@ -79,6 +80,9 @@ export const DEFAULT_OWNER_BODY = `สวัสดีค่ะ/ครับ
 Memo ของท่านมีการดำเนินการ: {action_label}โดย {actor_name}
 เลขที่: {memo_number}
 เรื่อง: {subject}`;
+
+export const DEFAULT_URGENT_SUBJECT_PREFIX = 'Urgent!';
+export const DEFAULT_URGENT_FOOTER = 'อนุมัติภายใน {urgent_days} วัน';
 
 function readString(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -128,6 +132,41 @@ export function buildEmailVariables(context: EmailVariableContext): Record<strin
     action_label: context.actionLabel || '',
     remark: context.remark || '',
     acted_at: context.actedAt || '',
+    urgent_days: getUrgentDays(memo),
+  };
+}
+
+/** Number of urgent approval days stored on the memo ('' when not urgent). */
+export function getUrgentDays(memo: Record<string, unknown>): string {
+  const formData = (memo.formData || {}) as Record<string, unknown>;
+  const value = Number(formData.__urgentDays);
+  return Number.isFinite(value) && value > 0 ? String(value) : '';
+}
+
+/**
+ * Apply the urgent prefix/footer on top of a normal email template.
+ * Returns the normal email unchanged when the memo is not urgent.
+ */
+export function applyUrgentEmail(params: {
+  subject: string;
+  body: string;
+  vars: Record<string, string>;
+  subjectPrefix?: string;
+  footer?: string;
+}): { subject: string; body: string } {
+  const urgentDays = params.vars.urgent_days || '';
+  if (!urgentDays) return { subject: params.subject, body: params.body };
+
+  const prefix = (params.subjectPrefix ?? DEFAULT_URGENT_SUBJECT_PREFIX).trim();
+  const footerTemplate = (params.footer ?? DEFAULT_URGENT_FOOTER).trim();
+  const footer = replaceEmailVariables(footerTemplate, {
+    ...params.vars,
+    urgent_days: urgentDays,
+  });
+
+  return {
+    subject: prefix ? `${prefix} ${params.subject}` : params.subject,
+    body: footer ? `${params.body.replace(/\s+$/, '')}\n\n${footer}` : params.body,
   };
 }
 

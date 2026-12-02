@@ -22,6 +22,7 @@ import {
   DEFAULT_APPROVER_BODY,
   DEFAULT_OWNER_SUBJECT,
   DEFAULT_OWNER_BODY,
+  applyUrgentEmail,
 } from '@/lib/email-variables';
 import { getMemoCcUserIds } from '@/lib/memo-cc';
 
@@ -41,6 +42,10 @@ export interface OwnerMailFormat {
   ownerBody?: string;
   approverSubject?: string;
   approverBody?: string;
+  urgentOwnerSubjectPrefix?: string;
+  urgentOwnerFooter?: string;
+  urgentApproverSubjectPrefix?: string;
+  urgentApproverFooter?: string;
 }
 
 /** Kept for backwards compatibility — templates live in email-variables.ts. */
@@ -508,12 +513,20 @@ export async function sendOwnerNotification(
       memoLink,
     });
 
-    const subject = replaceEmailVariables(
+    const rawSubject = replaceEmailVariables(
       emailFormat.ownerSubject || DEFAULT_OWNER_SUBJECT,
       vars
     );
     const bodyTemplate = emailFormat.ownerBody || DEFAULT_OWNER_BODY;
-    const bodyHtml = replaceEmailVariables(bodyTemplate, vars)
+    const urgentOwner = applyUrgentEmail({
+      subject: rawSubject,
+      body: replaceEmailVariables(bodyTemplate, vars),
+      vars,
+      subjectPrefix: emailFormat.urgentOwnerSubjectPrefix,
+      footer: emailFormat.urgentOwnerFooter,
+    });
+    const subject = urgentOwner.subject;
+    const bodyHtml = urgentOwner.body
       .split('\n')
       .map((line) => `<p style="margin:4px 0;">${line || '&nbsp;'}</p>`)
       .join('');
@@ -560,7 +573,7 @@ export async function sendOwnerNotification(
       to: recipients.join(', '),
       subject,
       replyTo: smtp.fromEmail || undefined,
-      text: `${subject}\n\n${replaceVariables(bodyTemplate, vars)}`,
+      text: `${subject}\n\n${urgentOwner.body}`,
       html,
     });
     try {
@@ -738,9 +751,15 @@ export async function sendApproverNotifications(
 
       const subjectTemplate = emailFormat.approverSubject || DEFAULT_APPROVER_SUBJECT;
       const bodyTemplate = emailFormat.approverBody || DEFAULT_APPROVER_BODY;
-      const subject = replaceEmailVariables(subjectTemplate, vars);
-
-      const bodyText = replaceEmailVariables(bodyTemplate, vars);
+      const urgentApprover = applyUrgentEmail({
+        subject: replaceEmailVariables(subjectTemplate, vars),
+        body: replaceEmailVariables(bodyTemplate, vars),
+        vars,
+        subjectPrefix: emailFormat.urgentApproverSubjectPrefix,
+        footer: emailFormat.urgentApproverFooter,
+      });
+      const subject = urgentApprover.subject;
+      const bodyText = urgentApprover.body;
       const bodyHtml = bodyText
         .split('\n')
         .map((line) => `<p style="margin:4px 0;">${line || '&nbsp;'}</p>`)
@@ -784,7 +803,7 @@ export async function sendApproverNotifications(
           to: approver.email,
           subject,
           replyTo: smtp.fromEmail || undefined,
-          text: `${subject}\n\n${replaceVariables(bodyTemplate, vars)}`,
+          text: `${subject}\n\n${bodyText}`,
           html: htmlEmail,
         });
         sentCount++;

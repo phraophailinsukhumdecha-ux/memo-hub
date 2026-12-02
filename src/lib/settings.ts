@@ -12,6 +12,7 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   vendorSpecificOptions: [],
   dfInternalAffairsOptions: [],
   departmentHeads: [],
+  announcement: { title: '', content: '', date: '', enabled: false },
   userManual: {
     approverManual: DEFAULT_APPROVER_MANUAL,
     creatorManual: DEFAULT_CREATOR_MANUAL,
@@ -49,6 +50,7 @@ export async function getSettings(): Promise<GlobalSettings> {
     vendorSpecificOptions: s.vendorSpecificOptions || DEFAULT_SETTINGS.vendorSpecificOptions,
     dfInternalAffairsOptions: s.dfInternalAffairsOptions || DEFAULT_SETTINGS.dfInternalAffairsOptions,
     departmentHeads: s.departmentHeads || DEFAULT_SETTINGS.departmentHeads,
+    announcement: { title: '', content: '', date: '', enabled: false, ...(s.announcement || {}) },
     userManual: {
       approverManual: s.userManual?.approverManual || DEFAULT_APPROVER_MANUAL,
       creatorManual: s.userManual?.creatorManual || DEFAULT_CREATOR_MANUAL,
@@ -81,6 +83,7 @@ export function subscribeToSettings(callback: (settings: GlobalSettings) => void
         vendorSpecificOptions: raw.vendorSpecificOptions || DEFAULT_SETTINGS.vendorSpecificOptions,
         dfInternalAffairsOptions: raw.dfInternalAffairsOptions || DEFAULT_SETTINGS.dfInternalAffairsOptions,
         departmentHeads: raw.departmentHeads || DEFAULT_SETTINGS.departmentHeads,
+        announcement: { title: '', content: '', date: '', enabled: false, ...(raw.announcement || {}) },
         userManual: {
           approverManual: raw.userManual?.approverManual || DEFAULT_APPROVER_MANUAL,
           creatorManual: raw.userManual?.creatorManual || DEFAULT_CREATOR_MANUAL,

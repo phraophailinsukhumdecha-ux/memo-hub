@@ -32,7 +32,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Save, Trash2, Mail, Clock, FileText, Users, Send, Loader2, CheckCircle, XCircle, Copy, ChevronLeft, ChevronUp, ChevronDown, Settings, Activity, Settings2, Pencil, WifiOff, RefreshCw, FileSpreadsheet, HelpCircle, Eye, Paperclip, FolderPlus, ListChecks, Search } from 'lucide-react';
+import { Plus, Save, Trash2, Mail, Clock, FileText, Users, Send, Loader2, CheckCircle, XCircle, Copy, ChevronLeft, ChevronUp, ChevronDown, Settings, Activity, Settings2, Pencil, WifiOff, RefreshCw, FileSpreadsheet, HelpCircle, Eye, Paperclip, FolderPlus, ListChecks, Search, Megaphone } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { getSettings, saveSettings } from '@/lib/settings';
 import { subscribeToTemplates, createTemplate, updateTemplate, deleteTemplate, duplicateTemplate } from '@/lib/templates';
@@ -48,7 +48,7 @@ import { DEFAULT_APPROVER_MANUAL, DEFAULT_CREATOR_MANUAL } from '@/lib/default-m
 import { ManualContentRenderer } from '@/components/user-manual-dialog';
 import { isUserOnline } from '@/lib/presence';
 import { formatRelativeTime } from '@/utils/cn';
-import { EMAIL_VARIABLES, DEFAULT_CC_SUBJECT, DEFAULT_CC_BODY } from '@/lib/email-variables';
+import { EMAIL_VARIABLES, DEFAULT_CC_SUBJECT, DEFAULT_CC_BODY, DEFAULT_APPROVER_SUBJECT, DEFAULT_APPROVER_BODY, DEFAULT_OWNER_SUBJECT, DEFAULT_OWNER_BODY, DEFAULT_URGENT_SUBJECT_PREFIX, DEFAULT_URGENT_FOOTER } from '@/lib/email-variables';
 import { formatThaiDateTime } from '@/lib/datetime';
 
 const MEMO_LIST_BUTTONS: Array<{ key: keyof MemoListButtonSettings; label: string; description: string }> = [
@@ -83,6 +83,7 @@ const SETTINGS_SECTIONS = [
   { value: 'syslog', label: 'Syslog' },
   { value: 'users', label: 'ผู้ใช้' },
   { value: 'department-heads', label: 'หัวหน้าแผนก' },
+  { value: 'announcement', label: 'ประกาศ' },
   { value: 'master-data', label: 'ข้อมูลหลัก' },
   { value: 'smtp', label: 'ตั้งค่าอีเมล' },
   { value: 'email-format', label: 'เนื้อหาอีเมล' },
@@ -287,6 +288,36 @@ export default function SettingsPage() {
     );
   };
 
+  const updateAnnouncement = (patch: Partial<NonNullable<GlobalSettings['announcement']>>) => {
+    setSettings((prev) => ({
+      ...prev,
+      announcement: {
+        title: '',
+        content: '',
+        date: '',
+        enabled: false,
+        ...(prev.announcement || {}),
+        ...patch,
+      },
+    }));
+  };
+
+  const handleSaveAnnouncement = async () => {
+    if (!user) return;
+    const announcement = settings.announcement || { title: '', content: '', date: '', enabled: false };
+    if (announcement.enabled && (!announcement.title.trim() || !announcement.content.trim())) {
+      alert('กรุณากรอกหัวข้อและเนื้อหาก่อนเปิดประกาศ');
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveSettings({ announcement }, user.id);
+      alert('บันทึกประกาศสำเร็จ');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveDepartmentHeads = async () => {
     if (!user) return;
     setSaving(true);
@@ -297,6 +328,18 @@ export default function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateEmailFormatField = (key: string, value: string) => {
+    setSettings((prev) => ({
+      ...prev,
+      emailFormat: {
+        subject: prev.emailFormat?.subject || '',
+        body: prev.emailFormat?.body || '',
+        ...(prev.emailFormat || {}),
+        [key]: value,
+      } as GlobalSettings['emailFormat'],
+    }));
   };
 
   const handleSaveSMTP = async () => {
@@ -1116,6 +1159,7 @@ export default function SettingsPage() {
           <TabsTrigger value="syslog" className="flex items-center space-x-2"><Activity className="hidden h-4 w-4" /><span>Syslog</span></TabsTrigger>
           <TabsTrigger value="users" className="flex items-center space-x-2"><Users className="hidden h-4 w-4" /><span>ผู้ใช้</span></TabsTrigger>
           <TabsTrigger value="department-heads" className="flex items-center space-x-2"><Users className="hidden h-4 w-4" /><span>หัวหน้าแผนก</span></TabsTrigger>
+          <TabsTrigger value="announcement" className="flex items-center space-x-2"><Megaphone className="hidden h-4 w-4" /><span>ประกาศ</span></TabsTrigger>
           <TabsTrigger value="master-data" className="flex items-center space-x-2"><Settings2 className="hidden h-4 w-4" /><span>ข้อมูลหลัก</span></TabsTrigger>
           <TabsTrigger value="smtp" className="flex items-center space-x-2"><Mail className="hidden h-4 w-4" /><span>ตั้งค่าอีเมล</span></TabsTrigger>
           <TabsTrigger value="email-format" className="flex items-center space-x-2"><FileText className="hidden h-4 w-4" /><span>เนื้อหาอีเมล</span></TabsTrigger>
@@ -1449,7 +1493,85 @@ Memo ของท่านมีการดำเนินการ: {action_la
                 </div>
               </div>
 
-              {/* Section 5: Preview Template */}
+              {/* Section 5: Urgent emails */}
+              <div className="space-y-4 p-4 rounded-lg border border-red-200 bg-red-50/50">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-red-500" />
+                  <h3 className="text-sm font-semibold text-red-900">อีเมลอนุมัติเร่งด่วน (Urgent!)</h3>
+                </div>
+                <p className="text-xs text-slate-600">
+                  ใช้หัวข้อและเนื้อหาปกติของแต่ละประเภท แล้วเติมเฉพาะคำขึ้นต้นและข้อความท้าย
+                </p>
+                {(settings?.emailFormat ? [
+                  {
+                    label: 'อีเมลแจ้งผู้อนุมัติ (สร้างใหม่)',
+                    prefixKey: 'urgentInitialSubjectPrefix',
+                    footerKey: 'urgentInitialFooter',
+                    baseSubject: settings.emailFormat.subject || DEFAULT_APPROVER_SUBJECT,
+                    baseBody: settings.emailFormat.body || DEFAULT_APPROVER_BODY,
+                  },
+                  {
+                    label: 'อีเมลแจ้งผู้สร้าง',
+                    prefixKey: 'urgentOwnerSubjectPrefix',
+                    footerKey: 'urgentOwnerFooter',
+                    baseSubject: settings.emailFormat.ownerSubject || DEFAULT_OWNER_SUBJECT,
+                    baseBody: settings.emailFormat.ownerBody || DEFAULT_OWNER_BODY,
+                  },
+                  {
+                    label: 'อีเมลแจ้งผู้อนุมัติคนอื่น',
+                    prefixKey: 'urgentApproverSubjectPrefix',
+                    footerKey: 'urgentApproverFooter',
+                    baseSubject: settings.emailFormat.approverSubject || DEFAULT_APPROVER_SUBJECT,
+                    baseBody: settings.emailFormat.approverBody || DEFAULT_APPROVER_BODY,
+                  },
+                  {
+                    label: 'อีเมลแจ้ง CC',
+                    prefixKey: 'urgentCcSubjectPrefix',
+                    footerKey: 'urgentCcFooter',
+                    baseSubject: settings.emailFormat.ccSubject || settings.emailFormat.subject || DEFAULT_CC_SUBJECT,
+                    baseBody: settings.emailFormat.ccBody || settings.emailFormat.body || DEFAULT_CC_BODY,
+                  },
+                ] : []).map((group) => {
+                  const format = (settings?.emailFormat || {}) as Record<string, string | undefined>;
+                  const prefix = format[group.prefixKey] ?? '';
+                  const footer = format[group.footerKey] ?? '';
+                  return (
+                    <div key={group.label} className="space-y-2 rounded-lg border bg-white p-3">
+                      <p className="text-sm font-medium text-slate-800">{group.label}</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs">คำขึ้นต้นหัวข้อ</Label>
+                          <Input
+                            value={prefix}
+                            onChange={(e) => updateEmailFormatField(group.prefixKey, e.target.value)}
+                            placeholder={DEFAULT_URGENT_SUBJECT_PREFIX}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">ข้อความท้ายเนื้อหา</Label>
+                          <Input
+                            value={footer}
+                            onChange={(e) => updateEmailFormatField(group.footerKey, e.target.value)}
+                            placeholder={DEFAULT_URGENT_FOOTER}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1 rounded bg-slate-50 p-2 text-xs text-slate-600">
+                        <p className="break-words">
+                          <span className="font-medium">ตัวอย่างหัวข้อ:</span>{' '}
+                          {`${prefix || DEFAULT_URGENT_SUBJECT_PREFIX} ${group.baseSubject}`}
+                        </p>
+                        <p className="break-words">
+                          <span className="font-medium">ตัวอย่างท้ายเนื้อหา:</span>{' '}
+                          {footer || DEFAULT_URGENT_FOOTER}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Section 6: Preview Template */}
               <div className="space-y-2 pt-2 border-t">
                 <Label>ตัวอย่าง Memo ในอีเมล (Preview Template)</Label>
                 <Textarea
@@ -2586,6 +2708,87 @@ Deadline: {deadline}
                   <Save className="mr-1 h-4 w-4" />{saving ? 'กำลังบันทึก...' : 'บันทึก'}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Announcement */}
+        <TabsContent value="announcement">
+          <Card>
+            <CardHeader>
+              <CardTitle>ประกาศ</CardTitle>
+              <CardDescription>ประกาศ 1 รายการ จะแสดงที่ไอคอนประกาศในหน้าผู้ใช้และหน้าแอดมิน</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="space-y-1">
+                <Label>หัวข้อ</Label>
+                <Input
+                  value={settings.announcement?.title || ''}
+                  onChange={(e) => updateAnnouncement({ title: e.target.value })}
+                  placeholder="หัวข้อประกาศ"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>เนื้อหา</Label>
+                <Textarea
+                  rows={5}
+                  value={settings.announcement?.content || ''}
+                  onChange={(e) => updateAnnouncement({ content: e.target.value })}
+                  placeholder="รายละเอียดประกาศ..."
+                />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>วันที่ลงประกาศ</Label>
+                  <Input
+                    type="date"
+                    value={settings.announcement?.date || ''}
+                    onChange={(e) => updateAnnouncement({ date: e.target.value })}
+                  />
+                </div>
+                <div className="flex items-end pb-1">
+                  <label className="flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.announcement?.enabled)}
+                      onChange={(e) => {
+                        if (
+                          e.target.checked &&
+                          (!settings.announcement?.title.trim() || !settings.announcement?.content.trim())
+                        ) {
+                          alert('กรุณากรอกหัวข้อและเนื้อหาก่อนเปิดประกาศ');
+                          return;
+                        }
+                        updateAnnouncement({ enabled: e.target.checked });
+                      }}
+                      className="h-4 w-4 rounded"
+                    />
+                    เปิดประกาศ
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1 rounded-lg border bg-slate-50 p-3">
+                <p className="text-xs font-medium text-slate-500">ตัวอย่าง</p>
+                <p className="text-sm font-semibold text-slate-900">
+                  {settings.announcement?.title?.trim() || 'ยังไม่มีหัวข้อ'}
+                </p>
+                {settings.announcement?.date && (
+                  <p className="text-xs text-slate-500">
+                    ลงประกาศ: {new Date(`${settings.announcement.date}T00:00:00`).toLocaleDateString('th-TH')}
+                  </p>
+                )}
+                <p className="whitespace-pre-wrap break-words text-sm text-slate-700">
+                  {settings.announcement?.content?.trim() || 'ยังไม่มีเนื้อหา'}
+                </p>
+                <p className="text-xs text-slate-400">
+                  สถานะ: {settings.announcement?.enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                </p>
+              </div>
+
+              <Button onClick={handleSaveAnnouncement} disabled={saving}>
+                <Save className="mr-1 h-4 w-4" />{saving ? 'กำลังบันทึก...' : 'บันทึก'}
+              </Button>
             </CardContent>
           </Card>
         </TabsContent>
