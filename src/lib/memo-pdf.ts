@@ -430,13 +430,13 @@ function renderAttachmentList(field: MemoField, value: unknown, typo?: MemoTypog
   const items = files
     .map((file) => {
       const size = formatAttachmentSize(file.size);
-      return `<li style="margin:2px 0;"><a href="${escapeAttachmentText(getAttachmentDriveUrl(file))}" target="_blank" rel="noreferrer" style="color:#1d4ed8;text-decoration:underline;">${escapeAttachmentText(file.name)}</a>${size ? ` <span style="color:#64748b;font-size:10px;">(${size})</span>` : ''}</li>`;
+      return `<li style="margin:2px 0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;"><a href="${escapeAttachmentText(getAttachmentDriveUrl(file))}" target="_blank" rel="noreferrer" style="color:#1d4ed8;text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;">${escapeAttachmentText(file.name)}</a>${size ? ` <span style="color:#64748b;font-size:10px;">(${size})</span>` : ''}</li>`;
     })
     .join('');
 
-  return `<div style="margin-bottom:8px;page-break-inside:avoid;break-inside:avoid;${typo ? `font-family:${typo.fontFamily};` : ''}">
+  return `<div style="margin-bottom:8px;max-width:100%;page-break-inside:avoid;break-inside:avoid;overflow-wrap:anywhere;word-break:break-word;${typo ? `font-family:${typo.fontFamily};` : ''}">
     <p style="font-size:12px;font-weight:600;margin:0 0 3px;">ไฟล์แนบ (${files.length})</p>
-    <ul style="margin:0;padding-left:18px;font-size:11px;">${items}</ul>
+    <ul style="margin:0;padding-left:18px;font-size:11px;max-width:100%;">${items}</ul>
   </div>`;
 }
 
@@ -467,7 +467,8 @@ function renderSection(field: MemoField, value: unknown, memoType?: string, glob
   }
 }
 
-export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, globalMemoTypeColumns?: { memoType: string; columns: { title: string; subtitle?: string }[] }[], ownerUser?: User | null, users?: User[], groups?: Group[], options?: { lineHeight?: number; fontSize?: number; hideAttachments?: boolean }): string {
+export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, globalMemoTypeColumns?: { memoType: string; columns: { title: string; subtitle?: string }[] }[], ownerUser?: User | null, users?: User[], groups?: Group[], options?: { lineHeight?: number; fontSize?: number; hideAttachments?: boolean; expandContent?: boolean }): string {
+  const expandContent = Boolean(options?.expandContent);
   const isApproved = memo.status === 'approved';
   const templateTypo = template?.typography;
   const effectiveTemplateTypo: MemoTypography | undefined = options?.lineHeight
@@ -562,14 +563,18 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
     }
   }
 
+  const stampPlacement = expandContent
+    ? 'position:relative;align-self:flex-end;margin-top:10px;'
+    : 'position:absolute;bottom:24px;right:24px;';
+
   const stampHtml = isApproved ? `
-    <div style="position:absolute;bottom:24px;right:24px;width:150px;height:150px;border:4px solid #16a34a;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-15deg);opacity:0.85;pointer-events:none;z-index:10;">
+    <div style="${stampPlacement}width:150px;height:150px;border:4px solid #16a34a;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-15deg);opacity:0.85;pointer-events:none;z-index:10;">
       <div style="font-size:16px;font-weight:800;color:#16a34a;letter-spacing:2px;">APPROVED</div>
       <div style="font-size:14px;color:#16a34a;margin-top:2px;">อนุมัติแล้ว</div>
       <div style="width:80%;height:1px;background:#16a34a;margin:6px 0;"></div>
     </div>
   ` : memo.status === 'rejected' ? `
-    <div style="position:absolute;bottom:24px;right:24px;width:150px;height:150px;border:4px solid #dc2626;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-15deg);opacity:0.85;pointer-events:none;z-index:10;">
+    <div style="${stampPlacement}width:150px;height:150px;border:4px solid #dc2626;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-15deg);opacity:0.85;pointer-events:none;z-index:10;">
       <div style="font-size:16px;font-weight:800;color:#dc2626;letter-spacing:2px;">REJECTED</div>
       <div style="font-size:14px;color:#dc2626;margin-top:2px;">ถูกปฏิเสธ</div>
       <div style="width:80%;height:1px;background:#dc2626;margin:6px 0;"></div>
@@ -617,13 +622,21 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
       }
     }`;
 
+  const pageStyle = expandContent
+    ? 'box-sizing:border-box;width:210mm;height:auto;min-height:297mm;max-height:none;padding:10mm 12mm 8mm 12mm;color:#0f172a;position:relative;background:#fff;display:flex;flex-direction:column;justify-content:space-between;overflow:visible;'
+    : 'box-sizing:border-box;width:210mm;height:297mm;max-height:297mm;padding:10mm 12mm 8mm 12mm;color:#0f172a;position:relative;background:#fff;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;';
+
+  const bodyBoxStyle = expandContent
+    ? 'flex:1;min-height:0;border:1px solid #0f172a;padding:10px 12px;margin-bottom:6px;box-sizing:border-box;overflow:visible;overflow-wrap:anywhere;'
+    : 'flex:1;min-height:0;border:1px solid #0f172a;padding:10px 12px;margin-bottom:6px;box-sizing:border-box;overflow:hidden;';
+
   return `
     <style>${memoFontCss}</style>
-    <div id="memo-print-content" class="memo-font" style="box-sizing:border-box;width:210mm;height:297mm;max-height:297mm;padding:10mm 12mm 8mm 12mm;color:#0f172a;position:relative;background:#fff;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
+    <div id="memo-print-content" class="memo-font" style="${pageStyle}">
       <div style="flex-shrink:0;">
         ${headerSectionsHtml}
       </div>
-      <div style="flex:1;min-height:0;border:1px solid #0f172a;padding:10px 12px;margin-bottom:6px;box-sizing:border-box;overflow:hidden;">
+      <div style="${bodyBoxStyle}">
         ${bodyHtml}
       </div>
       ${attachmentsHtml ? `<div style="flex-shrink:0;margin-bottom:6px;page-break-inside:avoid;break-inside:avoid;">${attachmentsHtml}</div>` : ''}

@@ -5,7 +5,7 @@ import { generateMemoId } from '@/lib/memo-id';
 import { getDeadlineDays } from '@/lib/deadline';
 import { logMemoCreated, notifyApprovers } from '@/lib/memo-side-effects';
 import { logApiError } from '@/lib/logger';
-import { isCheckerColumn } from '@/lib/approval-flow';
+import { isCheckerColumn, findCheckerApproverOverlap } from '@/lib/approval-flow';
 
 export async function POST(request: NextRequest) {
   try {
@@ -37,6 +37,12 @@ export async function POST(request: NextRequest) {
             error:
               'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — อนุญาตเฉพาะขั้นผู้ตรวจสอบ',
           },
+          { status: 400 }
+        );
+      }
+      if (!isDraft && findCheckerApproverOverlap(grid)) {
+        return NextResponse.json(
+          { error: 'ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน' },
           { status: 400 }
         );
       }

@@ -32,6 +32,7 @@ import { formatActionDate, formatActionTime } from '@/lib/datetime';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
 import { isMemoCcForUser } from '@/lib/memo-cc';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
+import { normalizeDepartmentHeadSelection, getSelectedDepartmentHeadUserIds } from '@/lib/department-heads';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { UserManualDialog } from '@/components/user-manual-dialog';
 import { AnnouncementDialog } from '@/components/announcement-dialog';
@@ -653,10 +654,21 @@ export default function HomePage() {
         const config = (formRowField.fieldConfig || {}) as { fields?: Array<{ name: string; label: string; required?: boolean }> };
         const fields = config.fields || [];
         const value = (sectionFormData[formRowField.id] as Record<string, string>) || {};
+        // Department-head checkboxes are stored at the top level, not inside
+        // the form row, and still count as checkers.
+        const autoHeadUserIds = getSelectedDepartmentHeadUserIds(
+          memoListSettings?.departmentHeads,
+          normalizeDepartmentHeadSelection(sectionFormData.__autoDeptHeads)
+        );
         for (const f of fields) {
           // CLIENT/VENDOR SPECIFIC are validated together below (at least one)
           if (f.name === 'clientSpecific' || f.name === 'vendorSpecific') continue;
-          if (f.required && !value[f.name]) {
+          const fieldValue = value[f.name];
+          const hasFieldValue = Array.isArray(fieldValue)
+            ? (fieldValue as unknown[]).length > 0
+            : Boolean(fieldValue);
+          const coveredByDepartmentHead = f.name === 'auditor' && autoHeadUserIds.length > 0;
+          if (f.required && !hasFieldValue && !coveredByDepartmentHead) {
             alert(`กรุณากรอก "${f.label}" (จำเป็น)`);
             return;
           }
@@ -671,7 +683,7 @@ export default function HomePage() {
         // At least one recipient required before publishing
         const attnTo = Array.isArray(value.attnTo) ? (value.attnTo as unknown[]).length > 0 : Boolean(value.attnTo);
         const auditor = Array.isArray(value.auditor) ? (value.auditor as unknown[]).length > 0 : Boolean(value.auditor);
-        if (!attnTo && !auditor) {
+        if (!attnTo && !auditor && autoHeadUserIds.length === 0) {
           alert('กรุณาเลือก ATTN To หรือ Checked by อย่างน้อย 1 คน');
           return;
         }
@@ -719,6 +731,16 @@ export default function HomePage() {
           if (user && built.approvers.some((u) => u.id === user.id)) {
             throw new Error(
               'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — เลือกได้เฉพาะผู้ตรวจสอบ'
+            );
+          }
+          // A memo may not have the same person as both checker and approver.
+          // Drafts stay saveable; publishing is what gets blocked.
+          const duplicate = built.checkers.find((checker) =>
+            built.approvers.some((approver) => approver.id === checker.id)
+          );
+          if (!isDraftSave && duplicate) {
+            throw new Error(
+              `ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน (${duplicate.displayName})`
             );
           }
           // CC users get email only — no grid columns

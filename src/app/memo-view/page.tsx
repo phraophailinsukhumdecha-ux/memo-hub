@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense, Component, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Memo } from '@/types';
+import { estimateA4Pages } from '@/lib/a4';
 
 class MemoViewErrorBoundary extends Component<{ children: ReactNode }, { error: string }> {
   constructor(props: { children: ReactNode }) {
@@ -36,8 +37,29 @@ function MemoViewContent() {
   const token = searchParams.get('token');
   const [memo, setMemo] = useState<Memo | null>(null);
   const [html, setHtml] = useState('');
+  const [pageCount, setPageCount] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Measure the rendered document at true A4 width (without the mobile zoom)
+  // so recipients know the memo is longer than one page.
+  useEffect(() => {
+    if (!html) {
+      setPageCount(1);
+      return;
+    }
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;visibility:hidden;pointer-events:none;';
+    host.innerHTML = html;
+    document.body.appendChild(host);
+    try {
+      const page = host.querySelector('#memo-print-content') as HTMLElement | null;
+      const height = page ? page.getBoundingClientRect().height : 0;
+      setPageCount(estimateA4Pages(height));
+    } finally {
+      document.body.removeChild(host);
+    }
+  }, [html]);
 
   useEffect(() => {
     if (!token) {
@@ -105,6 +127,11 @@ function MemoViewContent() {
           <h1 className="text-lg font-bold text-slate-900">{memo.memoNumber}</h1>
           {statusBadge}
         </div>
+        {pageCount > 1 && (
+          <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            ⚠ เอกสารนี้มีความยาวประมาณ {pageCount} หน้า A4 — แสดงเนื้อหาต่อเนื่องทั้งหมดด้านล่าง
+          </div>
+        )}
         <div
           className="bg-white relative memo-mobile-fit"
           dangerouslySetInnerHTML={{ __html: html }}

@@ -9,6 +9,7 @@ import {
   getDocs,
 } from 'firebase/firestore';
 import { buildMemoHtml } from '@/lib/memo-pdf';
+import { PRINT_LINE_HEIGHT } from '@/lib/typography';
 import type { Memo, MemoTemplate, User } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -50,7 +51,11 @@ export async function GET(request: NextRequest) {
     })) as User[];
     const owner = users.find((u) => u.id === memo.ownerId) || null;
 
-    const rawHtml = buildMemoHtml(memo, template, undefined, owner, users);
+    const rawHtml = buildMemoHtml(memo, template, undefined, owner, users, undefined, {
+      lineHeight: PRINT_LINE_HEIGHT,
+      fontSize: 12,
+      expandContent: true,
+    });
     const html = `<div style="max-width:210mm;width:100%;margin:0 auto;">${rawHtml}</div>`;
 
     return new Response(html, {

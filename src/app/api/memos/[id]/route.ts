@@ -4,7 +4,7 @@ import { doc, getDoc, deleteDoc, addDoc, collection, updateDoc } from 'firebase/
 import { logMemoCreated, notifyApprovers } from '@/lib/memo-side-effects';
 import { getDeadlineDays } from '@/lib/deadline';
 import { trashMemoAttachments } from '@/lib/attachments-server';
-import { isCheckerColumn } from '@/lib/approval-flow';
+import { isCheckerColumn, findCheckerApproverOverlap } from '@/lib/approval-flow';
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -45,6 +45,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
               error:
                 'ผู้สร้าง Memo ไม่สามารถเป็นผู้อนุมัติ (ATTN TO) ของ Memo ตนเองได้ — อนุญาตเฉพาะขั้นผู้ตรวจสอบ',
             },
+            { status: 400 }
+          );
+        }
+        if (findCheckerApproverOverlap(grid)) {
+          return NextResponse.json(
+            { error: 'ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน' },
             { status: 400 }
           );
         }

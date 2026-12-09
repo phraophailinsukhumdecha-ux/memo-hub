@@ -9,7 +9,9 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ApprovalGrid, SectionRenderer, AttachmentSection } from '@/components/memo-sections';
 import { MemoTemplate, User, Group, ApprovalGridConfig, AttachmentSectionConfig, MemoAttachment, Memo, DepartmentHeadRule } from '@/types';
-import { printMemo } from '@/lib/memo-pdf';
+import { printMemo, buildMemoHtml } from '@/lib/memo-pdf';
+import { PRINT_LINE_HEIGHT } from '@/lib/typography';
+import { estimateA4Pages } from '@/lib/a4';
 import { orderFieldsWithAttachmentsLast } from '@/lib/field-order';
 import { subscribeToSettings } from '@/lib/settings';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
@@ -100,6 +102,20 @@ export function MemoDocumentForm({
     updateAutoHeadSelection(next);
   };
 
+  /** Remove a department-head name from the chips above the dropdown. */
+  const removeAutoHeadUser = (userId: string) => {
+    const next = autoHeadSelection.flatMap((item) => {
+      const rule = departmentHeadRules.find((r) => r.id === item.ruleId);
+      if (!rule || !item.userIds.includes(userId)) return [item];
+      const userIds = item.userIds.filter((id) => id !== userId);
+      // A single-name department is selected as a whole, so clearing that
+      // name also unchecks the department.
+      if (rule.userIds.length <= 1) return [];
+      return [{ ...item, userIds }];
+    });
+    updateAutoHeadSelection(next);
+  };
+
   const hasIncompleteDepartmentHead = autoHeadSelection.some((item) => {
     const rule = departmentHeadRules.find((r) => r.id === item.ruleId);
     return Boolean(rule && rule.userIds.length > 1 && item.userIds.length === 0);
@@ -118,6 +134,66 @@ export function MemoDocumentForm({
       departmentHeads: departmentHeadRules,
     }).grid;
   }, [formData, selectedTemplate, ownerUser, users, departmentHeadRules]);
+
+  const [pageEstimate, setPageEstimate] = useState<{ pages: number; overflow: boolean } | null>(null);
+
+  // Warn when header + body + checker/approver names no longer fit on one A4
+  // page. The height comes from the real print HTML so it matches Print/PDF.
+  useEffect(() => {
+    if (!selectedTemplate || !ownerUser) {
+      setPageEstimate(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        const gridField = selectedTemplate.fields.find((f) => f.type === 'approval_grid');
+        const measureFormData: Record<string, unknown> = { ...formData };
+        if (gridField && previewApprovalGrid) {
+          measureFormData[gridField.id] = previewApprovalGrid;
+        }
+        const now = new Date();
+        const memo: Memo = {
+          id: 'preview',
+          memoNumber: memoNumber || 'ฉบับร่าง',
+          templateId: selectedTemplate.id,
+          templateName: selectedTemplate.name,
+          status: 'draft',
+          title: (formData.title as string) || selectedTemplate.name,
+          formData: measureFormData,
+          ownerId: ownerUser.id,
+          ownerName: ownerUser.displayName || '',
+          department: ownerUser.department || '',
+          approvalRoute: [],
+          currentApprovalIndex: 0,
+          approvals: [],
+          deadlineAt: now,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const html = buildMemoHtml(memo, selectedTemplate, undefined, ownerUser, users, undefined, {
+          lineHeight: PRINT_LINE_HEIGHT,
+          fontSize: 12,
+          hideAttachments: true,
+          expandContent: true,
+        });
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;visibility:hidden;pointer-events:none;';
+        host.innerHTML = html;
+        document.body.appendChild(host);
+        try {
+          const page = host.querySelector('#memo-print-content') as HTMLElement | null;
+          const height = page ? page.getBoundingClientRect().height : 0;
+          const pages = estimateA4Pages(height);
+          setPageEstimate({ pages, overflow: pages > 1 });
+        } finally {
+          document.body.removeChild(host);
+        }
+      } catch {
+        setPageEstimate(null);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [formData, selectedTemplate, ownerUser, users, previewApprovalGrid, memoNumber]);
 
   useEffect(() => {
     if (!selectedTemplate && templates.length > 0) {
@@ -178,6 +254,14 @@ export function MemoDocumentForm({
       case 'form_row': {
         const fields = (config?.fields as Array<{ name: string; label: string; type: string; placeholder?: string; description?: string; options?: string[]; required?: boolean }>) || [];
         const value = (formData[field.id] as Record<string, string>) || {};
+        const rawApprovers = value.attnTo;
+        const approverIds: string[] = Array.isArray(rawApprovers)
+          ? (rawApprovers as string[])
+          : (rawApprovers ? [rawApprovers] : []);
+        const rawCheckers = value.auditor;
+        const dropdownAuditorIds: string[] = Array.isArray(rawCheckers)
+          ? (rawCheckers as string[])
+          : (rawCheckers ? [rawCheckers] : []);
         const checkboxField = selectedTemplate.fields.find((f) => f.type === 'checkbox_group');
         const checkboxConfig = checkboxField ? (checkboxField.fieldConfig || {}) as Record<string, unknown> : null;
         const checkboxOptions = (checkboxConfig?.options as string[]) || [];
@@ -250,8 +334,6 @@ export function MemoDocumentForm({
                   ) : f.type === 'user_multiselect' ? (
                     <div className="space-y-1">
                       {f.name === 'auditor' && enabledDepartmentHeads.length > 0 && (() => {
-                        const rawAuditor = value[f.name];
-                        const auditorIds: string[] = Array.isArray(rawAuditor) ? rawAuditor as string[] : [];
                         return (
                           <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2">
                             <p className="text-xs font-semibold text-slate-600">หัวหน้าแผนกอัตโนมัติ</p>
@@ -262,9 +344,11 @@ export function MemoDocumentForm({
                                   .filter((u): u is User => Boolean(u));
                                 const noUsers = ruleUsers.length === 0;
                                 const allInDropdown =
-                                  ruleUsers.length > 0 && ruleUsers.every((u) => auditorIds.includes(u.id));
+                                  ruleUsers.length > 0 && ruleUsers.every((u) => dropdownAuditorIds.includes(u.id));
+                                const allApprovers =
+                                  ruleUsers.length > 0 && ruleUsers.every((u) => approverIds.includes(u.id));
                                 const checked = autoHeadSelection.some((item) => item.ruleId === rule.id);
-                                const disabled = noUsers || allInDropdown;
+                                const disabled = noUsers || allInDropdown || allApprovers;
                                 return (
                                   <label
                                     key={rule.id}
@@ -279,7 +363,8 @@ export function MemoDocumentForm({
                                     />
                                     <span>{rule.label || rule.department}</span>
                                     {noUsers && <span className="text-[11px]">(ยังไม่มีรายชื่อ)</span>}
-                                    {!noUsers && allInDropdown && <span className="text-[11px]">(มีใน Dropdown แล้ว)</span>}
+                                    {!noUsers && allApprovers && <span className="text-[11px]">(เป็นผู้อนุมัติแล้ว)</span>}
+                                    {!noUsers && !allApprovers && allInDropdown && <span className="text-[11px]">(มีใน Dropdown แล้ว)</span>}
                                   </label>
                                 );
                               })}
@@ -294,23 +379,28 @@ export function MemoDocumentForm({
                                     {rule.userIds.map((uid) => {
                                       const u = users.find((candidate) => candidate.id === uid);
                                       if (!u) return null;
-                                      const inDropdown = auditorIds.includes(uid);
+                                      const inDropdown = dropdownAuditorIds.includes(uid);
+                                      const isApprover = approverIds.includes(uid);
                                       const checked = selection.userIds.includes(uid);
                                       return (
                                         <label
                                           key={uid}
-                                          className={`flex items-center gap-1 text-xs ${inDropdown ? 'text-slate-400' : 'text-slate-700'}`}
+                                          className={`flex items-center gap-1 text-xs ${inDropdown || isApprover ? 'text-slate-400' : 'text-slate-700'}`}
                                         >
                                           <input
                                             type="checkbox"
                                             checked={checked}
-                                            disabled={inDropdown}
+                                            disabled={inDropdown || isApprover}
                                             onChange={() => toggleDepartmentHeadUser(rule.id, uid)}
                                             className="h-3.5 w-3.5 rounded"
                                           />
                                           <span>
                                             {u.displayName}
-                                            {inDropdown ? ' (มีใน Dropdown แล้ว)' : ''}
+                                            {isApprover
+                                              ? ' (เป็นผู้อนุมัติแล้ว)'
+                                              : inDropdown
+                                                ? ' (มีใน Dropdown แล้ว)'
+                                                : ''}
                                           </span>
                                         </label>
                                       );
@@ -326,17 +416,35 @@ export function MemoDocumentForm({
                         {(() => {
                           const raw = value[f.name];
                           const selected: string[] = Array.isArray(raw) ? raw as string[] : [];
-                          return selected.map((uid) => {
-                            const u = users.find((usr) => usr.id === uid);
-                            return (
-                              <span key={uid} className="inline-flex items-center gap-1 bg-slate-100 border rounded px-2 py-0.5 text-xs text-slate-900 font-medium">
-                                {u?.displayName || uid}
-                                <button type="button" onClick={() => {
-                                  onChange(field.id, { ...value, [f.name]: selected.filter((v) => v !== uid) });
-                                }} className="text-red-400 hover:text-red-600">&times;</button>
-                              </span>
-                            );
-                          });
+                          const autoHeadIds = f.name === 'auditor' ? Array.from(new Set(selectedAutoHeadUserIds)) : [];
+                          return (
+                            <>
+                              {selected.map((uid) => {
+                                const u = users.find((usr) => usr.id === uid);
+                                return (
+                                  <span key={uid} className="inline-flex items-center gap-1 bg-slate-100 border rounded px-2 py-0.5 text-xs text-slate-900 font-medium">
+                                    {u?.displayName || uid}
+                                    <button type="button" onClick={() => {
+                                      onChange(field.id, { ...value, [f.name]: selected.filter((v) => v !== uid) });
+                                    }} className="text-red-400 hover:text-red-600">&times;</button>
+                                  </span>
+                                );
+                              })}
+                              {autoHeadIds.map((uid) => {
+                                const u = users.find((usr) => usr.id === uid);
+                                return (
+                                  <span
+                                    key={`auto-${uid}`}
+                                    title="หัวหน้าแผนกอัตโนมัติ"
+                                    className="inline-flex items-center gap-1 bg-slate-100 border rounded px-2 py-0.5 text-xs text-slate-900 font-medium"
+                                  >
+                                    {u?.displayName || uid}
+                                    <button type="button" onClick={() => removeAutoHeadUser(uid)} className="text-red-400 hover:text-red-600">&times;</button>
+                                  </span>
+                                );
+                              })}
+                            </>
+                          );
                         })()}
                       </div>
                       <SearchableSelect
@@ -345,9 +453,21 @@ export function MemoDocumentForm({
                           const raw = value[f.name];
                           const selected: string[] = Array.isArray(raw) ? raw as string[] : [];
                           if (!val || selected.includes(val)) return;
-                          if (f.name === 'auditor' && selectedAutoHeadUserIds.includes(val)) {
-                            alert('ชื่อนี้ถูกเลือกในหัวหน้าแผนกแล้ว กรุณาลบออกจากหัวหน้าแผนกก่อน');
-                            return;
+                          if (f.name === 'auditor') {
+                            if (selectedAutoHeadUserIds.includes(val)) {
+                              alert('ชื่อนี้ถูกเลือกในหัวหน้าแผนกแล้ว กรุณาลบออกจากหัวหน้าแผนกก่อน');
+                              return;
+                            }
+                            if (approverIds.includes(val)) {
+                              alert('ชื่อนี้เป็นผู้อนุมัติอยู่แล้ว — ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน');
+                              return;
+                            }
+                          }
+                          if (f.name === 'attnTo') {
+                            if (dropdownAuditorIds.includes(val) || selectedAutoHeadUserIds.includes(val)) {
+                              alert('ชื่อนี้เป็นผู้ตรวจสอบอยู่แล้ว — ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน');
+                              return;
+                            }
                           }
                           onChange(field.id, { ...value, [f.name]: [...selected, val] });
                         }}
@@ -575,6 +695,15 @@ export function MemoDocumentForm({
           </div>
         </div>
 
+        {pageEstimate?.overflow && (
+          <div className="shrink-0 border-t border-amber-300 bg-amber-50 px-6 py-2 text-sm text-amber-900 max-sm:px-3">
+            <p className="font-semibold">⚠ เอกสารยาวเกิน 1 หน้า A4 (ประมาณ {pageEstimate.pages} หน้า)</p>
+            <p className="text-xs text-amber-800">
+              หัวกระดาษ + เนื้อหา + รายชื่อผู้ตรวจ/ผู้อนุมัติ รวมกันเกิน 1 หน้า — การพิมพ์และ PDF จะแสดงเพียงหน้าแรก
+            </p>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="shrink-0 bg-white border-t px-6 py-4 flex items-center justify-end gap-2 max-sm:flex-wrap max-sm:px-3 max-sm:py-3">
           <div className="mr-auto flex flex-wrap items-center gap-2 max-sm:order-first max-sm:w-full">
@@ -622,6 +751,13 @@ export function MemoDocumentForm({
             if (formData.__urgentDays !== undefined && formData.__urgentDays !== null && !urgentDays) {
               alert('กรุณาเลือกระยะเวลาอนุมัติเร่งด่วน (3 / 7 / 14 วัน)');
               return;
+            }
+            if (pageEstimate?.overflow) {
+              const proceed = window.confirm(
+                `เอกสารนี้ยาวประมาณ ${pageEstimate.pages} หน้า A4 (เกิน 1 หน้า)\n` +
+                  'เมื่อพิมพ์หรือดาวน์โหลด PDF ระบบจะแสดงเพียงหน้าแรก\n\nต้องการสร้าง Memo ต่อหรือไม่?'
+              );
+              if (!proceed) return;
             }
             onSubmit('publish');
           }} disabled={creating} className="bg-slate-900 hover:bg-slate-800 max-sm:order-first max-sm:w-full">

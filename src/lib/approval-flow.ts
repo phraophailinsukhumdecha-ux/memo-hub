@@ -114,6 +114,30 @@ export function isCheckerColumn(
 }
 
 /**
+ * Returns the first user id that appears in both a checker column and an
+ * approver column. col_0 (the requester) is ignored. Used to enforce the rule
+ * that one person cannot be both checker and approver on the same memo.
+ */
+export function findCheckerApproverOverlap(
+  grid: Record<string, { userId?: string; colTitle?: string }> | null | undefined
+): string | null {
+  if (!grid) return null;
+  const checkers = new Set<string>();
+  const approvers = new Set<string>();
+
+  for (const [key, column] of Object.entries(grid)) {
+    if (key === 'col_0' || !column?.userId) continue;
+    if (isCheckerColumn(column)) checkers.add(column.userId);
+    else approvers.add(column.userId);
+  }
+
+  for (const userId of checkers) {
+    if (approvers.has(userId)) return userId;
+  }
+  return null;
+}
+
+/**
  * The memo owner may act as a checker on their own memo, but must never
  * approve/reject it in an approver ("ATTN TO") column.
  */
