@@ -22,9 +22,14 @@ export async function POST() {
     for (const d of memosSnap.docs) {
       const memo = d.data();
       const createdAt = memo.createdAt?.toDate ? memo.createdAt.toDate() : new Date(memo.createdAt);
-      const newDeadline = new Date(createdAt.getTime() + deadlineDays * 86400000);
       const currentDeadline = memo.deadlineAt?.toDate ? memo.deadlineAt.toDate() : memo.deadlineAt ? new Date(memo.deadlineAt) : null;
-      const deadlineChanged = !currentDeadline || currentDeadline.getTime() !== newDeadline.getTime();
+      // An admin-extended memo keeps its own deadline; do not recalculate it
+      // from createdAt + the global deadlineDays setting.
+      const hasOverride = memo.deadlineOverride === true && Boolean(currentDeadline);
+      const newDeadline = hasOverride
+        ? currentDeadline!
+        : new Date(createdAt.getTime() + deadlineDays * 86400000);
+      const deadlineChanged = !hasOverride && (!currentDeadline || currentDeadline.getTime() !== newDeadline.getTime());
 
       if (ENABLE_AUTO_CANCEL && newDeadline <= now) {
         await updateDoc(doc(db, 'memos', d.id), {

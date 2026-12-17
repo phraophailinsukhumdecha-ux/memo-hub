@@ -244,6 +244,11 @@ export interface Memo {
   waitingAt?: Date | null;
   closedAt?: Date | null;
   rejectionComment?: string;
+  /** True when an admin extended the deadline; the cron must keep deadlineAt as-is. */
+  deadlineOverride?: boolean;
+  extendedDays?: number;
+  reopenedAt?: Date;
+  reopenedBy?: string;
 }
 
 export interface Approval {

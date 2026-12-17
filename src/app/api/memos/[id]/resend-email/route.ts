@@ -152,8 +152,17 @@ export async function POST(
 
     const transporter = createTransporter(smtp);
     const sender = buildSender(smtp);
-    const isOpen = memo.status === 'new' || memo.status === 'waiting';
     const now = new Date();
+    const rawDeadline = memo.deadlineAt as unknown;
+    const memoDeadline =
+      rawDeadline && typeof (rawDeadline as { toDate?: () => Date }).toDate === 'function'
+        ? (rawDeadline as { toDate: () => Date }).toDate()
+        : rawDeadline
+          ? new Date(rawDeadline as string)
+          : null;
+    const deadlinePassed = Boolean(memoDeadline && memoDeadline.getTime() < now.getTime());
+    // Expired memos get a view-only email even before the auto-cancel job runs.
+    const isOpen = (memo.status === 'new' || memo.status === 'waiting') && !deadlinePassed;
     const results: Array<{ to: string; ok: boolean; message?: string }> = [];
 
     if (!isOpen) {

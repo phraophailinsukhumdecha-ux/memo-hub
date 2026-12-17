@@ -28,7 +28,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Plus, Search, Printer, X, Pencil, Trash2, Copy, Mail } from 'lucide-react';
+import { Plus, Search, Printer, X, Pencil, Trash2, Copy, Mail, CalendarClock } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { useDashboardTitle } from '@/app/dashboard/layout';
 import { subscribeToMemos, createMemo, updateMemoDraft, deleteMemo } from '@/lib/memos';
@@ -57,6 +57,27 @@ function CompactDateTime({ date }: { date: Date }) {
   const hour = String(date.getHours()).padStart(2, '0');
   const minute = String(date.getMinutes()).padStart(2, '0');
   return <span className="whitespace-nowrap text-xs">{`${day}/${month}/${year} ${hour}:${minute}`}</span>;
+}
+
+function getDeadlineTime(value: unknown): number {
+  if (!value) return 0;
+  if (value instanceof Date) return value.getTime();
+  const maybe = value as { toDate?: () => Date };
+  if (typeof maybe.toDate === 'function') return maybe.toDate().getTime();
+  const parsed = new Date(value as string | number).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/** Overdue or auto-cancelled memos are the only ones an admin may extend. */
+function canExtendDeadline(memo: Memo): boolean {
+  if (memo.status !== 'new' && memo.status !== 'waiting' && memo.status !== 'cancel') return false;
+  const deadline = getDeadlineTime(memo.deadlineAt);
+  return deadline > 0 && deadline < Date.now();
+}
+
+function formatDeadline(value: unknown): string {
+  const time = getDeadlineTime(value);
+  return time > 0 ? new Date(time).toLocaleString('th-TH') : '-';
 }
 
 export default function MemosPage() {
@@ -92,6 +113,11 @@ export default function MemosPage() {
   const [resendMemo, setResendMemo] = useState<Memo | null>(null);
   const [resendSelected, setResendSelected] = useState<Set<string>>(new Set());
   const [resendSending, setResendSending] = useState(false);
+  const [extendMemo, setExtendMemo] = useState<Memo | null>(null);
+  const [extendDays, setExtendDays] = useState('');
+  const [extendSaving, setExtendSaving] = useState(false);
+  const extendDaysNumber = Number(extendDays);
+  const extendDaysValid = Number.isInteger(extendDaysNumber) && extendDaysNumber >= 1 && extendDaysNumber <= 365;
 
   useEffect(() => { setTitle('Memo ทั้งหมด'); }, [setTitle]);
 
@@ -442,6 +468,45 @@ export default function MemosPage() {
     }
   };
 
+  const openExtendDialog = (memo: Memo) => {
+    setExtendMemo(memo);
+    setExtendDays('');
+  };
+
+  const closeExtendDialog = () => {
+    if (extendSaving) return;
+    setExtendMemo(null);
+    setExtendDays('');
+  };
+
+  const handleExtendMemo = async () => {
+    if (!extendMemo || !extendDaysValid || !user) return;
+    setExtendSaving(true);
+    try {
+      const res = await fetch(`/api/memos/${extendMemo.id}/reopen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          days: extendDaysNumber,
+          adminId: user.id,
+          adminName: user.displayName,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        alert(data.message || 'ขยายเวลาสำเร็จ');
+        setExtendMemo(null);
+        setExtendDays('');
+      } else {
+        alert(data.error || 'ขยายเวลาไม่สำเร็จ');
+      }
+    } catch {
+      alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้');
+    } finally {
+      setExtendSaving(false);
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'new': return <Badge variant="new">ใหม่</Badge>;
@@ -592,6 +657,17 @@ export default function MemosPage() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
+                        {canExtendDeadline(memo) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-amber-600 hover:text-amber-700"
+                            onClick={() => openExtendDialog(memo)}
+                            title="ขยายเวลา"
+                          >
+                            <CalendarClock className="h-4 w-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -658,6 +734,17 @@ export default function MemosPage() {
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
+                {canExtendDeadline(memo) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-amber-600 hover:text-amber-700"
+                    onClick={() => openExtendDialog(memo)}
+                    title="ขยายเวลา"
+                  >
+                    <CalendarClock className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
             </div>
           ))
@@ -743,9 +830,19 @@ export default function MemosPage() {
           {resendMemo && (() => {
             const recipients = getApprovalRecipients(resendMemo.formData, allUsers);
             const allSelected = recipients.length > 0 && recipients.every((r) => resendSelected.has(r.email));
+            const deadlineTime = getDeadlineTime(resendMemo.deadlineAt);
+            const deadlinePassed = deadlineTime > 0 && deadlineTime < Date.now();
+            const isOpenNow =
+              (resendMemo.status === 'new' || resendMemo.status === 'waiting') && !deadlinePassed;
             return (
               <div className="space-y-3">
                 <p className="text-xs text-slate-500">เลือกผู้ตรวจสอบ/ผู้อนุมัติที่ต้องการส่งเมลซ้ำ</p>
+                {!isOpenNow && (
+                  <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Memo นี้{deadlinePassed ? 'เลยกำหนดเวลา' : 'ปิดการอนุมัติ'}แล้ว อีเมลที่ส่งจะเป็นแบบดูอย่างเดียว (ไม่มีปุ่มอนุมัติ)
+                    — หากต้องการปุ่มอนุมัติ ให้กด &quot;ขยายเวลา&quot; ก่อน
+                  </div>
+                )}
                 {recipients.length === 0 ? (
                   <p className="py-4 text-center text-sm text-slate-500">ไม่พบรายชื่อผู้ตรวจสอบ/ผู้อนุมัติที่มีอีเมล</p>
                 ) : (
@@ -792,6 +889,64 @@ export default function MemosPage() {
             </Button>
             <Button onClick={handleResendEmail} disabled={resendSending || resendSelected.size === 0}>
               {resendSending ? 'กำลังส่ง...' : `ส่งเมลซ้ำ (${resendSelected.size})`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Extend Deadline Dialog */}
+      <Dialog
+        open={Boolean(extendMemo)}
+        onOpenChange={(open) => {
+          if (!open) closeExtendDialog();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>ขยายเวลา — {extendMemo?.memoNumber}</DialogTitle>
+          </DialogHeader>
+          {extendMemo && (() => {
+            const newDeadline = extendDaysValid
+              ? new Date(Date.now() + extendDaysNumber * 86400000)
+              : null;
+            const statusText = extendMemo.status === 'cancel' ? 'ยกเลิก / เลยเวลา' : 'รออนุมัติ (เลยเวลา)';
+            return (
+              <div className="space-y-3">
+                <div className="rounded-lg border bg-slate-50 p-3 text-sm">
+                  <p className="font-medium text-slate-800">{getMemoDisplaySubject(extendMemo)}</p>
+                  <p className="mt-1 text-xs text-slate-500">Deadline เดิม: {formatDeadline(extendMemo.deadlineAt)}</p>
+                  <p className="text-xs text-slate-500">สถานะ: {statusText}</p>
+                </div>
+                <div className="space-y-1">
+                  <Label>ขยายเวลาอีก (วัน) *</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    step={1}
+                    value={extendDays}
+                    onChange={(e) => setExtendDays(e.target.value)}
+                    placeholder="กรอกจำนวนวัน เช่น 3"
+                  />
+                  <p className="text-xs text-slate-500">กำหนดได้เอง 1–365 วัน</p>
+                </div>
+                {newDeadline && (
+                  <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Deadline ใหม่: {newDeadline.toLocaleString('th-TH')}
+                  </p>
+                )}
+                <p className="text-xs text-slate-500">
+                  หลังขยายเวลา Memo จะกลับไปสถานะรออนุมัติ และต้องกด &quot;ส่งเมลซ้ำ&quot; เพื่อแจ้งผู้อนุมัติเอง
+                </p>
+              </div>
+            );
+          })()}
+          <DialogFooter>
+            <Button variant="outline" onClick={closeExtendDialog} disabled={extendSaving}>
+              ยกเลิก
+            </Button>
+            <Button onClick={handleExtendMemo} disabled={extendSaving || !extendDaysValid}>
+              {extendSaving ? 'กำลังบันทึก...' : 'ยืนยันขยายเวลา'}
             </Button>
           </DialogFooter>
         </DialogContent>
