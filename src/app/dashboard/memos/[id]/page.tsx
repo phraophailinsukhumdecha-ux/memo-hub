@@ -136,6 +136,7 @@ export default function MemoDetailPage() {
                         users={allUsers}
                         groups={[]}
                         typography={template.typography}
+                        templateFields={template.fields}
                         memoId={memoId}
                         viewerId={user?.id}
                         viewerRole={user?.role}

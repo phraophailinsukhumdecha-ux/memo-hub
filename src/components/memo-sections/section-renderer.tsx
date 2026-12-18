@@ -25,13 +25,15 @@ interface SectionRendererProps {
   users?: User[];
   groups?: Group[];
   typography?: MemoTypography;
+  /** The whole template field list (used to render fields placed in the body box). */
+  templateFields?: MemoField[];
   /** Saved memo id — enables authorized download links for attachments. */
   memoId?: string;
   viewerId?: string;
   viewerRole?: string;
 }
 
-export function SectionRenderer({ field, value, formData, onChange, readonly, memoType, globalMemoTypeColumns, ownerUser, users, groups, typography, memoId, viewerId, viewerRole }: SectionRendererProps) {
+export function SectionRenderer({ field, value, formData, onChange, readonly, memoType, globalMemoTypeColumns, ownerUser, users, groups, typography, templateFields, memoId, viewerId, viewerRole }: SectionRendererProps) {
   // Effective typography: per-section override wins per-key, else template default
   const effectiveTypo = resolveFieldTypography(typography, field.typography);
   switch (field.type) {
@@ -39,13 +41,20 @@ export function SectionRenderer({ field, value, formData, onChange, readonly, me
       return <SectionTitle label={field.label} readonly={readonly} />;
 
     case 'company_header': {
-      const formRowField = formData ? Object.values(formData).find((v) => {
-        if (v && typeof v === 'object' && !Array.isArray(v)) {
-          const obj = v as Record<string, unknown>;
-          return obj.subject !== undefined || obj.quotationNo !== undefined;
-        }
-        return false;
-      }) as Record<string, string> | undefined : undefined;
+        const formRowField = formData ? Object.values(formData).find((v) => {
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            const obj = v as Record<string, unknown>;
+            return (
+              obj.subject !== undefined ||
+              obj.quotationNo !== undefined ||
+              obj.attnTo !== undefined ||
+              obj.auditor !== undefined ||
+              obj.date !== undefined ||
+              obj.from !== undefined
+            );
+          }
+          return false;
+        }) as Record<string, string> | undefined : undefined;
 
       return (
         <CompanyHeader
@@ -106,7 +115,23 @@ export function SectionRenderer({ field, value, formData, onChange, readonly, me
         />
       );
 
-    case 'body_text':
+    case 'body_text': {
+      const formRowField = (templateFields || []).find((tf) => {
+        if (tf.type !== 'form_row') return false;
+        const cfg = (tf.fieldConfig || {}) as FormRowConfig;
+        return (cfg.fields || []).some((f) => f.placement === 'content');
+      });
+      let leadingFields: { label: string; value: string }[] = [];
+      if (formRowField) {
+        const cfg = (formRowField.fieldConfig || {}) as FormRowConfig;
+        const contentFields = (cfg.fields || []).filter((f) => f.placement === 'content');
+        const rowValue = (formData?.[formRowField.id] as Record<string, unknown>) || {};
+        leadingFields = contentFields.map((f) => {
+          const raw = rowValue[f.name];
+          const valueText = Array.isArray(raw) ? (raw as string[]).join(', ') : String(raw ?? '');
+          return { label: f.label || f.name, value: valueText || '-' };
+        });
+      }
       return (
         <BodyText
           config={field.fieldConfig as BodyTextConfig | undefined}
@@ -114,8 +139,10 @@ export function SectionRenderer({ field, value, formData, onChange, readonly, me
           onChange={onChange as ((value: string) => void) | undefined}
           readonly={readonly}
           typography={effectiveTypo}
+          leadingFields={leadingFields}
         />
       );
+    }
 
     case 'approval_grid': {
       const formRowField = formData ? Object.values(formData).find((v) => {

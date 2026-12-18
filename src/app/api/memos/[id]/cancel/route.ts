@@ -16,7 +16,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
 
     await updateDoc(doc(db, 'memos', id), {
       status: 'cancel',
-      currentApprovalIndex: memo.approvalRoute.length,
+      currentApprovalIndex: memo.approvalRoute?.length || 0,
       currentApprovalLevel: null,
       closedAt: now,
       updatedAt: now,

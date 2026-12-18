@@ -47,7 +47,12 @@ export function FormRow({ config, value = {}, onChange, readonly, memoType, user
   if (readonly) {
     // Fields already shown in CompanyHeader - don't duplicate
     const headerFieldNames = ['RefNo', 'refNo', 'quotationNo', 'jobNo', 'date'];
-    const displayFields = cfg.fields.filter((f) => !headerFieldNames.includes(f.name));
+    const displayFields = cfg.fields.filter(
+      (f) =>
+        !headerFieldNames.includes(f.name) &&
+        f.placement !== 'content' &&
+        f.placement !== 'approval'
+    );
 
     const resolveUserName = (uid: string) => {
       const user = users.find((u) => u.id === uid);
@@ -97,7 +102,7 @@ export function FormRow({ config, value = {}, onChange, readonly, memoType, user
     const renderCell = (f: RowField, withRightBorder: boolean) => (
       <div className={`flex items-center px-0 py-1 max-sm:flex-col max-sm:items-start max-sm:gap-1 max-sm:border-r-0 ${withRightBorder ? 'border-r border-slate-300' : ''}`}>
         <span className="font-semibold text-slate-900 w-36 shrink-0 max-sm:w-auto" style={{ fontSize: `${labelSize}px` }}>{f.label}</span>
-        <span className="text-slate-900" style={{ fontSize: `${typo.baseFontSize}px`, fontWeight: typo.boldBody ? 700 : 400 }}>: {resolveValue(f, value[f.name] as string)}</span>
+        <span className="text-slate-900" style={{ fontSize: `${typo.baseFontSize}px`, fontWeight: typo.boldBody ? 700 : 400, whiteSpace: 'pre-wrap' }}>: {resolveValue(f, value[f.name] as string)}</span>
       </div>
     );
 
@@ -107,7 +112,7 @@ export function FormRow({ config, value = {}, onChange, readonly, memoType, user
           row.full ? (
             <div key={ri} className="px-0 py-1">
               <span className="font-semibold text-slate-900" style={{ fontSize: `${labelSize}px` }}>{row.full.label}</span>
-              <span className="text-slate-900" style={{ fontSize: `${typo.baseFontSize}px`, fontWeight: typo.boldBody ? 700 : 400 }}> : {resolveValue(row.full, value[row.full.name] as string)}</span>
+              <span className="text-slate-900" style={{ fontSize: `${typo.baseFontSize}px`, fontWeight: typo.boldBody ? 700 : 400, whiteSpace: 'pre-wrap' }}> : {resolveValue(row.full, value[row.full.name] as string)}</span>
             </div>
           ) : (
             <div key={ri} className="grid grid-cols-2 max-sm:grid-cols-1">

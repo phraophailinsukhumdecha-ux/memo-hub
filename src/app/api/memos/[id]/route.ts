@@ -27,6 +27,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     if (publish) {
       const templateDoc = await getDoc(doc(db, 'memoTemplates', (memo.templateId as string) || ''));
+      const templateData = templateDoc.exists() ? templateDoc.data()! : null;
       const templateFields = templateDoc.exists()
         ? ((templateDoc.data()!.fields || []) as Array<{ id?: string; type?: string }>)
         : [];
@@ -48,7 +49,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
             { status: 400 }
           );
         }
-        if (findCheckerApproverOverlap(grid)) {
+        if (!templateData?.allowCheckerApproverOverlap && findCheckerApproverOverlap(grid)) {
           return NextResponse.json(
             { error: 'ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน' },
             { status: 400 }

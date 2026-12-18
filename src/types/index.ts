@@ -56,6 +56,10 @@ export interface MemoTemplate {
   typography?: MemoTypography;
   fields: MemoField[];
   conditionId?: string;
+  /** Checkers that are always included (in this order) for this template. */
+  fixedCheckerIds?: string[];
+  /** Allow the same person to be both checker and approver on this template. */
+  allowCheckerApproverOverlap?: boolean;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -85,6 +89,10 @@ export interface CompanyHeaderConfig {
   quotationLabel?: string;
   jobNoLabel?: string;
   dateLabel?: string;
+  /** 'letterhead' (default) = original Memo header; 'simple' = logo + centered title/subtitle. */
+  headerStyle?: 'letterhead' | 'simple';
+  documentTitle?: string;
+  documentSubtitle?: string;
 }
 
 export interface CheckboxGroupConfig {
@@ -118,6 +126,10 @@ export interface FormRowConfig {
     options?: string[];
     inputType?: 'text' | 'dropdown';
     required?: boolean;
+    /** Where the field is shown in the rendered document. Defaults to 'fields'. */
+    placement?: 'fields' | 'content' | 'approval';
+    /** Prefill this date field with today's date when creating a memo. */
+    prefillToday?: boolean;
   }[];
 }
 
@@ -125,6 +137,8 @@ export interface BodyTextConfig {
   defaultValue?: string;
   lines?: number;
   placeholder?: string;
+  /** When true, the requester cannot edit this text (admin still can in Settings). */
+  readonly?: boolean;
 }
 
 export interface ApprovalGridConfig {

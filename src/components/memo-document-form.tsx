@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { TimeSelect } from '@/components/ui/time-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ApprovalGrid, SectionRenderer, AttachmentSection } from '@/components/memo-sections';
 import { MemoTemplate, User, Group, ApprovalGridConfig, AttachmentSectionConfig, MemoAttachment, Memo, DepartmentHeadRule } from '@/types';
@@ -20,7 +21,8 @@ import {
   normalizeDepartmentHeadSelection,
   getSelectedDepartmentHeadUserIds,
 } from '@/lib/department-heads';
-import { Eye, Mail, Printer, Save, X } from 'lucide-react';
+import { Eye, Mail, Printer, Save, X, ArrowLeft } from 'lucide-react';
+import { getAutoFieldValue } from '@/lib/memo-init';
 
 interface MemoDocumentFormProps {
   templates: MemoTemplate[];
@@ -30,6 +32,7 @@ interface MemoDocumentFormProps {
   onChange: (fieldId: string, value: unknown) => void;
   onSubmit: (action: 'publish' | 'draft') => void;
   onCancel: () => void;
+  onBack?: () => void;
   creating: boolean;
   creatingAction?: 'publish' | 'draft';
   title?: string;
@@ -45,6 +48,7 @@ export function MemoDocumentForm({
   onChange,
   onSubmit,
   onCancel,
+  onBack,
   creating,
   creatingAction,
   title,
@@ -66,6 +70,10 @@ export function MemoDocumentForm({
   const autoHeadSelection = normalizeDepartmentHeadSelection(formData.__autoDeptHeads);
   const selectedAutoHeadUserIds = getSelectedDepartmentHeadUserIds(departmentHeadRules, autoHeadSelection);
   const enabledDepartmentHeads = departmentHeadRules.filter((rule) => rule.enabled);
+  const fixedCheckerIds = selectedTemplate?.fixedCheckerIds || [];
+  const fixedCheckerUsers = fixedCheckerIds
+    .map((uid) => users.find((u) => u.id === uid))
+    .filter((u): u is User => Boolean(u));
 
   const updateAutoHeadSelection = (next: DepartmentHeadSelection[]) => {
     onChange('__autoDeptHeads', next);
@@ -196,25 +204,19 @@ export function MemoDocumentForm({
   }, [formData, selectedTemplate, ownerUser, users, previewApprovalGrid, memoNumber]);
 
   useEffect(() => {
-    if (!selectedTemplate && templates.length > 0) {
-      onSelectTemplate(templates[0]);
-    }
-  }, [selectedTemplate, templates, onSelectTemplate]);
-
-  useEffect(() => {
     if (selectedTemplate) {
       const now = new Date();
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       for (const field of selectedTemplate.fields) {
         if (field.type === 'form_row') {
           const config = (field.fieldConfig || {}) as Record<string, unknown>;
-          const fields = (config?.fields as Array<{ name: string; type: string }>) || [];
+          const fields = (config?.fields as Array<{ name: string; type: string; prefillToday?: boolean }>) || [];
           const currentVal = (formData[field.id] as Record<string, string>) || {};
           const updates: Record<string, string> = {};
           for (const f of fields) {
-            if (f.name === 'date' && !currentVal.date) updates.date = dateStr;
-            if (f.type === 'auto_from' && ownerUser && !currentVal.from) updates.from = ownerUser.displayName;
-            if (f.type === 'auto_dept' && ownerUser && !currentVal.dept) updates.dept = ownerUser.department || '';
+            if ((f.name === 'date' || f.prefillToday) && !currentVal[f.name]) updates[f.name] = dateStr;
+            const auto = getAutoFieldValue(f.type, ownerUser);
+            if (auto !== null && !currentVal[f.name]) updates[f.name] = auto;
           }
           if (Object.keys(updates).length > 0) {
             onChange(field.id, { ...currentVal, ...updates });
@@ -328,12 +330,28 @@ export function MemoDocumentForm({
                       placeholder="เลือกผู้อนุมัติ"
                     />
                   ) : f.type === 'auto_from' ? (
-                    <Input value={ownerUser?.displayName || ''} disabled className="bg-slate-50" />
+                    <Input value={value[f.name] || ownerUser?.displayName || ''} disabled className="bg-slate-50" />
                   ) : f.type === 'auto_dept' ? (
-                    <Input value={ownerUser?.department || ''} disabled className="bg-slate-50" />
+                    <Input value={value[f.name] || ownerUser?.department || ''} disabled className="bg-slate-50" />
+                  ) : f.type === 'auto_position' ? (
+                    <Input value={value[f.name] || ownerUser?.position || ''} disabled className="bg-slate-50" />
+                  ) : f.type === 'auto_username' ? (
+                    <Input value={value[f.name] || ownerUser?.username || ''} disabled className="bg-slate-50" />
+                  ) : f.type === 'textarea' ? (
+                    <Textarea
+                      value={value[f.name] || ''}
+                      onChange={(e) => onChange(field.id, { ...value, [f.name]: e.target.value })}
+                      placeholder={f.placeholder || ''}
+                      rows={3}
+                    />
+                  ) : f.type === 'time' ? (
+                    <TimeSelect
+                      value={value[f.name] || ''}
+                      onChange={(val) => onChange(field.id, { ...value, [f.name]: val })}
+                    />
                   ) : f.type === 'user_multiselect' ? (
                     <div className="space-y-1">
-                      {f.name === 'auditor' && enabledDepartmentHeads.length > 0 && (() => {
+                      {f.name === 'auditor' && enabledDepartmentHeads.length > 0 && fixedCheckerIds.length === 0 && (() => {
                         return (
                           <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2">
                             <p className="text-xs font-semibold text-slate-600">หัวหน้าแผนกอัตโนมัติ</p>
@@ -463,8 +481,12 @@ export function MemoDocumentForm({
                               return;
                             }
                           }
-                          if (f.name === 'attnTo') {
-                            if (dropdownAuditorIds.includes(val) || selectedAutoHeadUserIds.includes(val)) {
+                          if (f.name === 'attnTo' && !selectedTemplate.allowCheckerApproverOverlap) {
+                            if (
+                              dropdownAuditorIds.includes(val) ||
+                              selectedAutoHeadUserIds.includes(val) ||
+                              fixedCheckerIds.includes(val)
+                            ) {
                               alert('ชื่อนี้เป็นผู้ตรวจสอบอยู่แล้ว — ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน');
                               return;
                             }
@@ -476,7 +498,14 @@ export function MemoDocumentForm({
                           const selected: string[] = Array.isArray(raw) ? raw as string[] : [];
                           return users.filter((u) => !selected.includes(u.id)).map((u) => ({ value: u.id, label: u.displayName }));
                         })()}
-                        placeholder={f.name === 'auditor' ? 'เลือกผู้ตรวจสอบ' : f.name === 'attnTo' ? 'เลือกผู้อนุมัติ' : 'เลือกผู้รับสำเนา'}
+                        placeholder={
+                          f.placeholder ||
+                          (f.name === 'auditor'
+                            ? 'เลือกผู้ตรวจสอบ'
+                            : f.name === 'attnTo'
+                              ? 'เลือกผู้อนุมัติ'
+                              : 'เลือกผู้รับสำเนา')
+                        }
                       />
                     </div>
                   ) : (
@@ -516,6 +545,16 @@ export function MemoDocumentForm({
       case 'body_text': {
         const lines = (config?.lines as number) || 12;
         const content = (formData[field.id] as string) || '';
+        if (config?.readonly) {
+          return (
+            <div key={field.id} className="space-y-1">
+              <Label className="text-sm font-medium text-slate-700">{field.label}</Label>
+              <div className="whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+                {content || '-'}
+              </div>
+            </div>
+          );
+        }
         return (
           <div key={field.id} className="space-y-1">
             <Label className="text-sm font-medium text-slate-700">{field.label}</Label>
@@ -627,12 +666,26 @@ export function MemoDocumentForm({
     printMemo(previewMemo, selectedTemplate, undefined, ownerUser, users);
   };
 
+  const handleBack = () => {
+    if (!onBack) return;
+    if (window.confirm('ต้องการย้อนกลับหรือไม่? ข้อมูลที่กรอกไว้จะไม่ถูกบันทึก')) {
+      onBack();
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 max-sm:p-0">
       <div className="bg-white rounded-xl shadow-2xl w-[95vw] max-w-[1400px] h-[95vh] flex flex-col max-sm:h-dvh max-sm:w-full max-sm:max-w-none max-sm:rounded-none" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
-        <div className="shrink-0 bg-white border-b px-6 py-4 flex items-center justify-between max-sm:px-3 max-sm:py-3">
-          <h2 className="text-lg font-bold text-slate-900 max-sm:text-base max-sm:truncate">{title || 'สร้าง Memo ใหม่'}</h2>
+        <div className="shrink-0 bg-white border-b px-6 py-4 flex items-center justify-between gap-2 max-sm:px-3 max-sm:py-3">
+          <div className="flex items-center gap-1 min-w-0">
+            {onBack && (
+              <Button variant="ghost" size="icon" onClick={handleBack} title="ย้อนกลับ">
+                <ArrowLeft className="h-5 w-5 text-slate-900" />
+              </Button>
+            )}
+            <h2 className="text-lg font-bold text-slate-900 max-sm:text-base truncate">{title || 'สร้าง Memo ใหม่'}</h2>
+          </div>
           <div className="flex items-center gap-1">
             <Button
               variant="ghost"
@@ -655,6 +708,22 @@ export function MemoDocumentForm({
           <div className="w-1/2 overflow-y-auto border-r max-sm:w-full max-sm:border-r-0 max-sm:border-b">
             <div className="p-6 space-y-4 max-sm:p-3">
               <h3 className="text-sm font-semibold text-slate-700">กรอกข้อมูล Memo</h3>
+              {fixedCheckerUsers.length > 0 && (
+                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-600">ผู้ตรวจสอบ (กำหนดอัตโนมัติ)</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {fixedCheckerUsers.map((u) => (
+                      <span
+                        key={u.id}
+                        className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-xs font-medium text-slate-900"
+                      >
+                        {u.displayName}
+                        {u.department ? ` (${u.department})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               {selectedTemplate.fields.filter((f) => f.type !== 'memo_type' && f.type !== 'section_title' && f.type !== 'company_header' && f.type !== 'approval_grid').map((field) => renderField(field))}
             </div>
           </div>
@@ -675,7 +744,7 @@ export function MemoDocumentForm({
             </div>
             <div className="memo-font bg-white border-2 border-slate-900 text-sm memo-mobile-fit">
               <div className="p-4 space-y-0">
-                {orderFieldsWithAttachmentsLast(selectedTemplate.fields.filter((f) => f.type !== 'memo_type' && f.type !== 'section_title' && f.type !== 'checkbox_group' && !(f.type === 'dropdown_select' && f.label === 'จุดประสงค์'))).map((field) => (
+                {orderFieldsWithAttachmentsLast(selectedTemplate.fields.filter((f) => f.type !== 'memo_type' && f.type !== 'checkbox_group' && !(f.type === 'dropdown_select' && f.label === 'จุดประสงค์'))).map((field) => (
                   <SectionRenderer
                     key={field.id}
                     field={field}
@@ -688,6 +757,7 @@ export function MemoDocumentForm({
                     ownerUser={ownerUser}
                     users={users}
                     typography={selectedTemplate.typography}
+                    templateFields={selectedTemplate.fields}
                   />
                 ))}
               </div>

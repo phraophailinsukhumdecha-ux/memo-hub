@@ -48,7 +48,7 @@ export function formatRelativeTime(date: Date): string {
 }
 
 export function DateTimeCell({ date }: { date: Date }) {
-  return React.createElement('span', { className: 'inline-block leading-tight' },
+  return React.createElement('span', { className: 'inline-block whitespace-nowrap leading-tight' },
     React.createElement('span', null, formatDate(date), ' ', date.getFullYear() + 543, ' ', formatTime(date))
   );
 }

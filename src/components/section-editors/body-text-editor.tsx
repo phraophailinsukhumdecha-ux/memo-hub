@@ -43,6 +43,15 @@ export function BodyTextEditor({ config, onChange }: BodyTextEditorProps) {
           className="h-8"
         />
       </div>
+      <label className="flex items-center gap-2 text-xs text-slate-700">
+        <input
+          type="checkbox"
+          checked={Boolean(config.readonly)}
+          onChange={(e) => onChange({ ...config, readonly: e.target.checked })}
+          className="h-4 w-4 rounded"
+        />
+        ล็อกไม่ให้ผู้ใช้แก้ไข (อ่านอย่างเดียว)
+      </label>
     </div>
   );
 }

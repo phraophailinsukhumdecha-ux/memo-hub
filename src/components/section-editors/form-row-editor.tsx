@@ -110,15 +110,21 @@ export function FormRowEditor({ config, onChange }: FormRowEditorProps) {
                 <Label className="text-xs">Type</Label>
                 <Select
                   value={field.type}
-                  onValueChange={(v) => updateField(index, { type: v as 'text' | 'date' | 'dropdown' })}
+                  onValueChange={(v) => updateField(index, { type: v })}
                 >
                   <SelectTrigger className="h-8">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="text">Text</SelectItem>
+                    <SelectItem value="textarea">Textarea</SelectItem>
                     <SelectItem value="date">Date</SelectItem>
+                    <SelectItem value="time">Time</SelectItem>
                     <SelectItem value="dropdown">Dropdown</SelectItem>
+                    <SelectItem value="auto_from">Auto: ชื่อ-นามสกุล</SelectItem>
+                    <SelectItem value="auto_dept">Auto: แผนก</SelectItem>
+                    <SelectItem value="auto_position">Auto: ตำแหน่ง</SelectItem>
+                    <SelectItem value="auto_username">Auto: รหัสพนักงาน</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

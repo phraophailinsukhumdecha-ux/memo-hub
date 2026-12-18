@@ -44,6 +44,16 @@ function renderCompanyHeader(field: MemoField, header?: MemoHeaderDetails, typo?
   const h = header || {};
   const t = typo || resolveTypography(null);
 
+  if ((config.headerStyle as string) === 'simple') {
+    const title = (config.documentTitle as string) || '';
+    const subtitle = (config.documentSubtitle as string) || '';
+    return `<div style="margin-bottom:6px;${typo ? `font-family:${typo.fontFamily};` : ''}">
+      <div style="margin-bottom:6px;"><img src="${logoUrl}" style="height:56px;width:auto;" /></div>
+      ${title ? `<h1 style="text-align:center;font-size:${Math.max(t.baseFontSize + 4, 18)}px;font-weight:700;line-height:${t.lineHeight};margin:0;color:#0f172a;">${title}</h1>` : ''}
+      ${subtitle ? `<p style="text-align:center;font-size:${Math.max(t.baseFontSize - 2, 12)}px;line-height:${t.lineHeight};white-space:pre-wrap;margin:2px 0 0;color:#0f172a;">${subtitle}</p>` : ''}
+    </div>`;
+  }
+
   return `<div style="margin-bottom:4px;${typo ? `font-family:${typo.fontFamily};` : ''}">
     <table class="memo-logo-table" style="width:100%;border-collapse:collapse;margin-bottom:16px;">
       <tr>
@@ -152,7 +162,13 @@ function renderFormRow(field: MemoField, value: Record<string, string>, users?: 
   const t = typo || resolveTypography(null);
 
   const headerFieldNames = ['RefNo', 'refNo', 'quotationNo', 'jobNo', 'date'];
-  const bodyFields = fields.filter((f) => !headerFieldNames.includes(f.name));
+  const bodyFields = fields.filter(
+    (f) =>
+      !headerFieldNames.includes(f.name) &&
+      (f as { placement?: string }).placement !== 'content' &&
+      (f as { placement?: string }).placement !== 'approval'
+  );
+  void bodyFields;
 
   const resolveUserName = (uid: string) => {
     if (!uid) return '-';
@@ -174,11 +190,13 @@ function renderFormRow(field: MemoField, value: Record<string, string>, users?: 
 
   // Bordered table layout matching preview.
   // Fields with width==='full' span the whole row; others pair sequentially.
-  type RowField = { name: string; label: string; type: string; width?: string };
+  type RowField = { name: string; label: string; type: string; width?: string; placement?: string };
   const typedFields = fields as RowField[];
   const rows: { full?: RowField; left?: RowField; right?: RowField | null }[] = [];
   let pending: RowField | null = null;
-  for (const f of typedFields.filter((x) => !headerFieldNames.includes(x.name))) {
+  for (const f of typedFields.filter(
+    (x) => !headerFieldNames.includes(x.name) && x.placement !== 'content' && x.placement !== 'approval'
+  )) {
     if (f.width === 'full') {
       if (pending) {
         rows.push({ left: pending, right: null });
@@ -197,7 +215,7 @@ function renderFormRow(field: MemoField, value: Record<string, string>, users?: 
   const labelSize = Math.round(t.baseFontSize * 0.88);
   const renderCell = (f: RowField) => {
     const displayVal = resolveValue(f, data[f.name]);
-    return `<span class="memo-field-label" style="font-weight:${t.boldLabels ? 600 : 400};font-size:${labelSize}px;">${f.label}</span><span style="font-weight:${t.boldBody ? 700 : 400};font-size:${t.baseFontSize}px;"> : ${displayVal}</span>`;
+    return `<span class="memo-field-label" style="font-weight:${t.boldLabels ? 600 : 400};font-size:${labelSize}px;">${f.label}</span><span style="font-weight:${t.boldBody ? 700 : 400};font-size:${t.baseFontSize}px;white-space:pre-wrap;"> : ${displayVal}</span>`;
   };
 
   const bodyHtml = rows.map((row) => {
@@ -211,6 +229,43 @@ function renderFormRow(field: MemoField, value: Record<string, string>, users?: 
   }).join('');
 
   return `<div style="border:1px solid #0f172a;padding:8px 12px;margin-bottom:8px;">${bodyHtml}</div>`;
+}
+
+// Fields configured with placement 'content' are rendered before the fixed
+// body text inside the same bordered box.
+function renderContentFields(
+  fields: { name: string; label: string; type: string; placement?: string }[],
+  data: Record<string, unknown>,
+  users?: User[],
+  typo?: ResolvedTypography
+): string {
+  const contentFields = fields.filter((f) => f.placement === 'content');
+  if (contentFields.length === 0) return '';
+  const t = typo || resolveTypography(null);
+  const labelSize = Math.round(t.baseFontSize * 0.88);
+  const resolveUserName = (uid: string) => {
+    if (!uid) return '-';
+    if (!users) return uid;
+    const user = users.find((u) => u.id === uid);
+    return user?.displayName || uid;
+  };
+  const resolveValue = (f: { name: string; type: string }, raw: unknown) => {
+    if (f.type === 'user_dropdown') return resolveUserName(raw as string);
+    if (f.type === 'user_multiselect') {
+      const ids = Array.isArray(raw) ? (raw as string[]) : [];
+      return ids.length > 0 ? ids.map((id) => resolveUserName(id)).join(', ') : '-';
+    }
+    const str = typeof raw === 'string' ? raw : raw == null ? '' : String(raw);
+    return str || '-';
+  };
+  return contentFields
+    .map((f) => {
+      const displayVal = resolveValue(f, data[f.name]);
+      return `<div style="padding:2px 0;font-size:${t.baseFontSize}px;line-height:${t.lineHeight};color:#0f172a;font-family:${t.fontFamily};">
+        <span class="memo-field-label" style="font-weight:${t.boldLabels ? 600 : 400};font-size:${labelSize}px;">${f.label}</span><span style="font-weight:${t.boldBody ? 700 : 400};font-size:${t.baseFontSize}px;white-space:pre-wrap;"> : ${displayVal}</span>
+      </div>`;
+    })
+    .join('');
 }
 
 // Mirrors readonly BodyText preview: bordered box, content or ruled lines
@@ -478,6 +533,7 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
 
   let headerSectionsHtml = '';
   let bodyHtml = '';
+  let contentFieldsHtml = '';
   let approvalGridHtml = '';
   let attachmentsHtml = '';
 
@@ -500,7 +556,6 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
     const visibleFields = template.fields.filter(
       (f) =>
         f.type !== 'memo_type' &&
-        f.type !== 'section_title' &&
         f.type !== 'checkbox_group' &&
         !(f.type === 'dropdown_select' && f.label === 'จุดประสงค์')
     );
@@ -510,7 +565,14 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
     const formRowData = Object.values(formDataObj).find((v) => {
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const obj = v as Record<string, unknown>;
-        return obj.subject !== undefined || obj.attnTo !== undefined;
+        return (
+          obj.subject !== undefined ||
+          obj.attnTo !== undefined ||
+          obj.auditor !== undefined ||
+          obj.quotationNo !== undefined ||
+          obj.date !== undefined ||
+          obj.from !== undefined
+        );
       }
       return false;
     }) as Record<string, unknown> | undefined;
@@ -544,6 +606,13 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
         }
       } else {
         flushBody();
+        if (field.type === 'form_row') {
+          const rowCfg = (field.fieldConfig || {}) as {
+            fields?: { name: string; label: string; type: string; placement?: string }[];
+          };
+          const rowValue = (formDataObj[field.id] as Record<string, unknown>) || {};
+          contentFieldsHtml += renderContentFields(rowCfg.fields || [], rowValue, users, typo);
+        }
         headerParts.push(renderSection(field, value, memoType, globalMemoTypeColumns, ownerUser, users, groups, attnToUserIds, header, effectiveTemplateTypo, auditorUserIds));
       }
     }
@@ -630,6 +699,8 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
     ? 'flex:1;min-height:0;border:1px solid #0f172a;padding:10px 12px;margin-bottom:6px;box-sizing:border-box;overflow:visible;overflow-wrap:anywhere;'
     : 'flex:1;min-height:0;border:1px solid #0f172a;padding:10px 12px;margin-bottom:6px;box-sizing:border-box;overflow:hidden;';
 
+  const bodyBoxContent = `${contentFieldsHtml ? `<div style="margin-bottom:48px;">${contentFieldsHtml}</div>` : ''}${bodyHtml}`;
+
   return `
     <style>${memoFontCss}</style>
     <div id="memo-print-content" class="memo-font" style="${pageStyle}">
@@ -637,7 +708,7 @@ export function buildMemoHtml(memo: Memo, template?: MemoTemplate | null, global
         ${headerSectionsHtml}
       </div>
       <div style="${bodyBoxStyle}">
-        ${bodyHtml}
+        ${bodyBoxContent}
       </div>
       ${attachmentsHtml ? `<div style="flex-shrink:0;margin-bottom:6px;page-break-inside:avoid;break-inside:avoid;">${attachmentsHtml}</div>` : ''}
       <div style="flex-shrink:0;margin-top:auto;page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid;">

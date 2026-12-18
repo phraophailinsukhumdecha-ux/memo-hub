@@ -41,11 +41,13 @@ import { getMemoDisplaySubject } from '@/lib/memo-subject';
 import { getMemoUrgentDays } from '@/lib/urgent';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { normalizeDepartmentHeadSelection, getSelectedDepartmentHeadUserIds } from '@/lib/department-heads';
-import { getApprovalRecipients, isCheckerColumn } from '@/lib/approval-flow';
+import { buildInitialMemoFormData } from '@/lib/memo-init';
+import { getApprovalRecipients, isCheckerColumn, findApprovalGrid } from '@/lib/approval-flow';
 import { subscribeToSettings } from '@/lib/settings';
 import { Memo, MemoTemplate, User, DepartmentHeadRule } from '@/types';
 import { resolveTypography } from '@/lib/typography';
 import { MemoDocumentForm } from '@/components/memo-document-form';
+import { MemoTemplatePickerDialog } from '@/components/memo-template-picker-dialog';
 import { SectionRenderer } from '@/components/memo-sections';
 import { MemoRemarks } from '@/components/memo-remarks';
 import { ListPagination } from '@/components/list-pagination';
@@ -90,6 +92,7 @@ export default function MemosPage() {
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
   const [isCreating, setIsCreating] = useState(false);
+  const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
   const [selectedTemplateObj, setSelectedTemplateObj] = useState<MemoTemplate | null>(null);
   const [sectionFormData, setSectionFormData] = useState<Record<string, unknown>>({});
   const [creating, setCreating] = useState(false);
@@ -166,46 +169,7 @@ export default function MemosPage() {
   const safePage = Math.min(page, totalPages);
   const pageMemos = filteredMemos.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const initFormData = (t: MemoTemplate) => {
-    const todayStr = formatActionDate();
-    const timeStr = formatActionTime();
-    const initialData: Record<string, unknown> = {};
-    t.fields.forEach((field) => {
-      if (field.type === 'checkbox_group') {
-        initialData[field.id] = [];
-      } else if (field.type === 'dropdown_select') {
-        initialData[field.id] = '';
-      } else if (field.type === 'memo_type') {
-        initialData[field.id] = t.name;
-      } else if (field.type === 'form_row') {
-        const rowValue: Record<string, string> = {};
-        const cfgFields = (field.fieldConfig as { fields?: { name: string; type: string; label?: string }[] })?.fields || [];
-        cfgFields.forEach((f) => {
-          const isDateField = f.type === 'date' || f.name.toLowerCase().includes('date') || (f.label || '').includes('วันที่');
-          rowValue[f.name] = isDateField ? todayStr : '';
-        });
-        initialData[field.id] = rowValue;
-      } else if (field.type === 'approval_grid') {
-        const gridCfg = field.fieldConfig as { columns?: { title: string }[]; showTime?: boolean } | undefined;
-        const cols = gridCfg?.columns || [];
-        const colTitles = cols.map((c) => c.title || 'อนุมัติ');
-        const gridValue: Record<string, { date: string; time: string; name: string; signerTitle: string; colTitle: string }> = {};
-        cols.forEach((_, i) => {
-          if (i === 0) {
-            gridValue[`col_${i}`] = { date: todayStr, time: timeStr, name: user?.displayName || '', signerTitle: user?.position || '', colTitle: colTitles[i] || 'ผู้ขออนุมัติ' };
-          } else {
-            gridValue[`col_${i}`] = { date: todayStr, time: timeStr, name: '', signerTitle: '', colTitle: colTitles[i] || 'อนุมัติ' };
-          }
-        });
-        initialData[field.id] = gridValue;
-      } else if (field.type === 'body_text') {
-        initialData[field.id] = (field.fieldConfig as Record<string, unknown>)?.defaultValue || '';
-      } else {
-        initialData[field.id] = '';
-      }
-    });
-    return initialData;
-  };
+  const initFormData = (t: MemoTemplate) => buildInitialMemoFormData(t, user);
 
   const openDraft = (memo: Memo) => {
     const t = templates.find((tpl) => tpl.id === memo.templateId);
@@ -275,8 +239,12 @@ export default function MemosPage() {
           }
         }
 
-        // Validate CLIENT SPECIFIC / VENDOR SPECIFIC: at least one required (both allowed)
-        if (!value.clientSpecific && !value.vendorSpecific) {
+        // Validate CLIENT SPECIFIC / VENDOR SPECIFIC only for templates that
+        // actually define those fields (the main Memo template).
+        const hasClientVendorFields = fields.some(
+          (f) => f.name === 'clientSpecific' || f.name === 'vendorSpecific'
+        );
+        if (hasClientVendorFields && !value.clientSpecific && !value.vendorSpecific) {
           alert('กรุณาเลือก CLIENT SPECIFIC หรือ VENDOR SPECIFIC อย่างน้อย 1 อัน');
           return;
         }
@@ -284,7 +252,7 @@ export default function MemosPage() {
         // At least one recipient required before publishing
         const attnTo = Array.isArray(value.attnTo) ? (value.attnTo as unknown[]).length > 0 : Boolean(value.attnTo);
         const auditor = Array.isArray(value.auditor) ? (value.auditor as unknown[]).length > 0 : Boolean(value.auditor);
-        if (!attnTo && !auditor && autoHeadUserIds.length === 0) {
+        if (!attnTo && !auditor && autoHeadUserIds.length === 0 && (selectedTemplateObj.fixedCheckerIds || []).length === 0) {
           alert('กรุณาเลือก ATTN To หรือ Checked by อย่างน้อย 1 คน');
           return;
         }
@@ -320,7 +288,7 @@ export default function MemosPage() {
         const duplicate = built.checkers.find((checker) =>
           built.approvers.some((approver) => approver.id === checker.id)
         );
-        if (!isDraftSave && duplicate) {
+        if (!isDraftSave && duplicate && !selectedTemplateObj.allowCheckerApproverOverlap) {
           throw new Error(
             `ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน (${duplicate.displayName})`
           );
@@ -347,9 +315,7 @@ export default function MemosPage() {
 
       // Publish: send email automatically
       if (memoId) {
-        const grid = formData.approval_grid_1 as
-          | Record<string, { userId?: string; colTitle?: string }>
-          | undefined;
+        const grid = findApprovalGrid(formData);
         if (grid) {
           const approverEntries: Array<{ email: string; colKey: string }> = [];
           for (const colKey of Object.keys(grid)) {
@@ -548,7 +514,7 @@ export default function MemosPage() {
           </Select>
         </div>
 
-        <Button onClick={() => { setEditingDraftId(null); setIsCreating(true); }} className="max-sm:w-full">
+        <Button onClick={() => { setEditingDraftId(null); setSelectedTemplateObj(null); setSectionFormData({}); setIsTemplatePickerOpen(true); }} className="max-sm:w-full">
           <Plus className="mr-2 h-4 w-4" />
           สร้าง Memo ใหม่
         </Button>
@@ -790,6 +756,7 @@ export default function MemosPage() {
                           ownerUser={detailOwnerUser}
                           users={allUsers}
                           typography={detailTemplate.typography}
+                          templateFields={detailTemplate.fields}
                           memoId={selectedMemo.id}
                           viewerId={user?.id}
                           viewerRole={user?.role}
@@ -953,6 +920,20 @@ export default function MemosPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Template Picker Dialog */}
+      <MemoTemplatePickerDialog
+        open={isTemplatePickerOpen}
+        templates={templates}
+        onOpenChange={setIsTemplatePickerOpen}
+        onConfirm={(t) => {
+          setSelectedTemplateObj(t);
+          setSectionFormData(initFormData(t));
+          setEditingDraftId(null);
+          setIsTemplatePickerOpen(false);
+          setIsCreating(true);
+        }}
+      />
+
       {/* Create Memo - Full Page Form */}
       {isCreating && (
         <div className="fixed inset-0 z-50 bg-slate-200 overflow-y-auto">
@@ -964,6 +945,14 @@ export default function MemosPage() {
             onChange={(fieldId, val) => setSectionFormData({ ...sectionFormData, [fieldId]: val })}
             onSubmit={handleCreateMemo}
             onCancel={() => { setIsCreating(false); setSelectedTemplateObj(null); setSectionFormData({}); setEditingDraftId(null); }}
+            onBack={() => {
+              const wasDraft = Boolean(editingDraftId);
+              setIsCreating(false);
+              setSelectedTemplateObj(null);
+              setSectionFormData({});
+              setEditingDraftId(null);
+              if (!wasDraft) setIsTemplatePickerOpen(true);
+            }}
             creating={creating}
             creatingAction={creatingAction}
             title={editingDraftId ? 'แก้ไข Memo (แบบร่าง)' : undefined}

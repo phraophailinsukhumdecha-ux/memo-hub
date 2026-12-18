@@ -49,7 +49,7 @@ import { ManualContentRenderer } from '@/components/user-manual-dialog';
 import { isUserOnline } from '@/lib/presence';
 import { formatRelativeTime } from '@/utils/cn';
 import { EMAIL_VARIABLES, DEFAULT_CC_SUBJECT, DEFAULT_CC_BODY, DEFAULT_APPROVER_SUBJECT, DEFAULT_APPROVER_BODY, DEFAULT_OWNER_SUBJECT, DEFAULT_OWNER_BODY, DEFAULT_URGENT_SUBJECT_PREFIX, DEFAULT_URGENT_FOOTER } from '@/lib/email-variables';
-import { formatThaiDateTime } from '@/lib/datetime';
+import { formatThaiDate, formatActionTime } from '@/lib/datetime';
 
 const MEMO_LIST_BUTTONS: Array<{ key: keyof MemoListButtonSettings; label: string; description: string }> = [
   { key: 'edit', label: 'แก้ไข (ฉบับร่าง)', description: 'ปุ่มแก้ไข Memo ที่ยังเป็นแบบร่าง' },
@@ -104,6 +104,7 @@ export default function SettingsPage() {
     departmentOptions: ['ไอที', 'บัญชี', 'เซล'],
   });
   const [templates, setTemplates] = useState<MemoTemplate[]>([]);
+  const [activeTemplateSettingsId, setActiveTemplateSettingsId] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [saving, setSaving] = useState(false);
   const [userSearch, setUserSearch] = useState('');
@@ -122,7 +123,9 @@ export default function SettingsPage() {
   // Template dialog (name + description only)
   const [isTemplateDialogOpen, setIsTemplateDialogOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<MemoTemplate | null>(null);
-  const [templateForm, setTemplateForm] = useState({ name: '', description: '' });
+  const [templateForm, setTemplateForm] = useState({ name: '', description: '', allowCheckerApproverOverlap: false });
+  const [templateSaving, setTemplateSaving] = useState(false);
+  const [templateError, setTemplateError] = useState('');
 
   // Section management view
   const [editingSectionsFor, setEditingSectionsFor] = useState<MemoTemplate | null>(null);
@@ -195,6 +198,21 @@ export default function SettingsPage() {
       unsubUsers();
     };
   }, []);
+
+  // Keep the selected template valid when templates load or change.
+  useEffect(() => {
+    if (templates.length === 0) return;
+    if (!activeTemplateSettingsId || !templates.some((t) => t.id === activeTemplateSettingsId)) {
+      const preferred = templates.find((t) => t.id === 'tpl_purchasing') || templates[0];
+      setActiveTemplateSettingsId(preferred.id);
+    }
+  }, [templates, activeTemplateSettingsId]);
+
+  const selectedSettingsTemplateId =
+    activeTemplateSettingsId ||
+    templates.find((t) => t.id === 'tpl_purchasing')?.id ||
+    templates[0]?.id ||
+    '';
 
   // Syslog: realtime subscription honouring the filters.
   useEffect(() => {
@@ -614,7 +632,7 @@ export default function SettingsPage() {
 
   // Form field editing state
   const [editingFieldTemplateId, setEditingFieldTemplateId] = useState<string | null>(null);
-  const [editingFormFields, setEditingFormFields] = useState<Array<{ name: string; label: string; type: string; options?: string[]; placeholder?: string; description?: string; required?: boolean; width?: 'full' | 'half'; inputType?: 'text' | 'dropdown' }>>([]);
+  const [editingFormFields, setEditingFormFields] = useState<Array<{ name: string; label: string; type: string; options?: string[]; placeholder?: string; description?: string; required?: boolean; width?: 'full' | 'half'; inputType?: 'text' | 'dropdown'; placement?: 'fields' | 'content' | 'approval'; prefillToday?: boolean }>>([]);
   const [editingFormRowTypo, setEditingFormRowTypo] = useState<MemoTypography>({});
   const [fieldSaving, setFieldSaving] = useState(false);
 
@@ -664,7 +682,7 @@ export default function SettingsPage() {
     setEditingFormFields([...editingFormFields, { name: `field_${Date.now()}`, label: '', type: 'text', options: [] }]);
   };
 
-  const updateFormField = (index: number, updates: Partial<{ name: string; label: string; type: string; options?: string[]; placeholder?: string; description?: string; required?: boolean; width?: 'full' | 'half'; inputType?: 'text' | 'dropdown' }>) => {
+  const updateFormField = (index: number, updates: Partial<{ name: string; label: string; type: string; options?: string[]; placeholder?: string; description?: string; required?: boolean; width?: 'full' | 'half'; inputType?: 'text' | 'dropdown'; placement?: 'fields' | 'content' | 'approval'; prefillToday?: boolean }>) => {
     const updated = [...editingFormFields];
     updated[index] = { ...updated[index], ...updates };
     setEditingFormFields(updated);
@@ -692,6 +710,9 @@ export default function SettingsPage() {
   const [editingHeaderTemplateId, setEditingHeaderTemplateId] = useState<string | null>(null);
   const [editingHeaderTypo, setEditingHeaderTypo] = useState<MemoTypography>({});
   const [editingHeader, setEditingHeader] = useState({
+    headerStyle: 'letterhead' as 'letterhead' | 'simple',
+    documentTitle: '',
+    documentSubtitle: '',
     logoUrl: '',
     companyName: '',
     companyNameTh: '',
@@ -711,6 +732,9 @@ export default function SettingsPage() {
     const config = (headerField?.fieldConfig || {}) as Record<string, unknown>;
     const addressLines = (config.addressLines as string[]) || [];
     setEditingHeader({
+      headerStyle: config.headerStyle === 'simple' ? 'simple' : 'letterhead',
+      documentTitle: (config.documentTitle as string) || '',
+      documentSubtitle: (config.documentSubtitle as string) || '',
       logoUrl: (config.logoUrl as string) || '',
       companyName: (config.companyName as string) || '',
       companyNameTh: (config.companyNameTh as string) || '',
@@ -734,6 +758,9 @@ export default function SettingsPage() {
       const fields = template.fields ? JSON.parse(JSON.stringify(template.fields)) : [];
       const headerIndex = fields.findIndex((f: MemoField) => f.type === 'company_header');
       const fieldConfig = {
+        headerStyle: editingHeader.headerStyle,
+        documentTitle: editingHeader.documentTitle,
+        documentSubtitle: editingHeader.documentSubtitle,
         logoUrl: editingHeader.logoUrl,
         companyName: editingHeader.companyName,
         companyNameTh: editingHeader.companyNameTh,
@@ -769,7 +796,8 @@ export default function SettingsPage() {
   // Template CRUD (name + description only)
   const handleCreateTemplate = () => {
     setEditingTemplate(null);
-    setTemplateForm({ name: '', description: '' });
+    setTemplateForm({ name: '', description: '', allowCheckerApproverOverlap: false });
+    setTemplateError('');
     setIsTemplateDialogOpen(true);
   };
 
@@ -778,17 +806,103 @@ export default function SettingsPage() {
     setTemplateForm({
       name: template.name,
       description: template.description || '',
+      allowCheckerApproverOverlap: Boolean(template.allowCheckerApproverOverlap),
     });
+    setTemplateError('');
     setIsTemplateDialogOpen(true);
   };
 
   const handleSaveTemplate = async () => {
-    if (editingTemplate) {
-      await updateTemplate(editingTemplate.id, templateForm);
-    } else {
-      await createTemplate({ ...templateForm, fields: [], isActive: true });
+    const name = templateForm.name.trim();
+    if (!name) {
+      setTemplateError('กรุณากรอกชื่อเทมเพลต');
+      return;
     }
-    setIsTemplateDialogOpen(false);
+    setTemplateSaving(true);
+    setTemplateError('');
+    try {
+      if (editingTemplate) {
+        await updateTemplate(editingTemplate.id, {
+          name,
+          description: templateForm.description.trim(),
+          allowCheckerApproverOverlap: templateForm.allowCheckerApproverOverlap,
+        });
+      } else {
+        const sourceHeader = templates
+          .find((t) => t.id === 'tpl_purchasing')
+          ?.fields.find((f) => f.type === 'company_header');
+        const fields: MemoField[] = [];
+        if (sourceHeader) {
+          fields.push(JSON.parse(JSON.stringify(sourceHeader)));
+        } else {
+          fields.push({
+            id: 'company_header_1',
+            name: 'company_header',
+            label: 'ข้อมูลบริษัท',
+            type: 'company_header',
+            required: false,
+            fieldConfig: {
+              logoUrl: '/logo-df.png',
+              companyName: 'MEMO',
+              companyNameTh: '',
+              memorandumTitle: '',
+              addressLines: [],
+              memoNoLabel: 'Memo No.',
+              refNoLabel: 'REF. No.',
+              quotationLabel: 'Quotation No.',
+              jobNoLabel: 'Job No.',
+              dateLabel: 'Date',
+            },
+          });
+        }
+        fields.push(
+          {
+            id: 'form_row_1',
+            name: 'form_data',
+            label: 'ฟอร์ม',
+            type: 'form_row',
+            required: false,
+            fieldConfig: { fields: [] },
+          },
+          {
+            id: 'body_text_1',
+            name: 'body_text_1',
+            label: 'เนื้อหา',
+            type: 'body_text',
+            required: false,
+            fieldConfig: { lines: 12, placeholder: 'กรอกเนื้อหา...' },
+          },
+          {
+            id: 'approval_grid_1',
+            name: 'approval_grid_1',
+            label: 'ลงชื่ออนุมัติ',
+            type: 'approval_grid',
+            required: false,
+            fieldConfig: { columns: [{ title: 'ผู้ขออนุมัติ', subtitle: '' }], showTime: true },
+          }
+        );
+        await createTemplate({
+          name,
+          description: templateForm.description.trim(),
+          allowCheckerApproverOverlap: templateForm.allowCheckerApproverOverlap,
+          fields,
+          isActive: true,
+        });
+      }
+      setIsTemplateDialogOpen(false);
+    } catch (error) {
+      setTemplateError(error instanceof Error ? error.message : 'บันทึกไม่สำเร็จ');
+    } finally {
+      setTemplateSaving(false);
+    }
+  };
+
+  const updateFixedCheckers = async (template: MemoTemplate, ids: string[]) => {
+    try {
+      await updateTemplate(template.id, { fixedCheckerIds: ids });
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'บันทึกผู้ตรวจสอบไม่สำเร็จ');
+    }
   };
 
   const handleDeleteTemplate = async (id: string) => {
@@ -1224,7 +1338,7 @@ export default function SettingsPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[170px]">วันที่/เวลา</TableHead>
+                      <TableHead className="w-[160px] sm:w-[200px]">วันที่/เวลา</TableHead>
                       <TableHead className="w-[80px] hidden md:table-cell">Level</TableHead>
                       <TableHead className="w-[100px] hidden md:table-cell">Category</TableHead>
                       <TableHead>ข้อความ</TableHead>
@@ -1238,7 +1352,14 @@ export default function SettingsPage() {
                       syslogs.map((log) => (
                         <TableRow key={log.id}>
                           <TableCell className="text-sm">
-                            {log.timestamp instanceof Date ? formatThaiDateTime(log.timestamp) : '-'}
+                            {log.timestamp instanceof Date ? (
+                              <span className="inline-block leading-tight">
+                                <span className="whitespace-nowrap">{formatThaiDate(log.timestamp)}</span>{' '}
+                                <span className="whitespace-nowrap">{formatActionTime(log.timestamp)} น.</span>
+                              </span>
+                            ) : (
+                              '-'
+                            )}
                           </TableCell>
                           <TableCell className="hidden md:table-cell">
                             <Badge variant={log.level === 'error' ? 'destructive' : log.level === 'warning' ? 'secondary' : 'default'}>
@@ -2094,11 +2215,11 @@ Deadline: {deadline}
 
                 <div className="space-y-3">
                   {sectionFields.map((field, i) => {
-                    const isProtected = field.type === 'form_row' || field.type === 'company_header' || field.type === 'section_title';
+                    const isProtected = field.type === 'form_row' || field.type === 'company_header';
                     return (
                       <div key={field.id} className="relative group">
                         {!isProtected && (
-                          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-white/90 rounded-md shadow-sm border p-1">
+                          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-md border bg-white/90 p-1 shadow-sm">
                             <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => moveSectionUp(i)} disabled={i === 0}>
                               <ChevronUp className="h-4 w-4" />
                             </Button>
@@ -2124,6 +2245,12 @@ Deadline: {deadline}
                           field={field}
                           readonly
                           typography={editingSectionsFor?.typography}
+                          templateFields={sectionFields}
+                          value={
+                            field.type === 'body_text'
+                              ? ((field.fieldConfig as { defaultValue?: string } | undefined)?.defaultValue ?? '')
+                              : undefined
+                          }
                         />
                       </div>
                     );
@@ -2138,8 +2265,53 @@ Deadline: {deadline}
                 <Button onClick={handleCreateTemplate} className="max-sm:w-full"><Plus className="mr-2 h-4 w-4" />สร้างเทมเพลตใหม่</Button>
               </CardHeader>
               <CardContent className="space-y-6">
-                {templates.map((t) => (
-                  <div key={t.id} className="border rounded-lg overflow-hidden">
+                {templates.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-slate-700">เลือกเทมเพลตที่ต้องการตั้งค่า</p>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {templates.map((t) => {
+                        const active = t.id === selectedSettingsTemplateId;
+                        const fixedCount = (t.fixedCheckerIds || []).length;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setActiveTemplateSettingsId(t.id)}
+                            className={`rounded-lg border p-3 text-left transition-colors ${
+                              active
+                                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10'
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2">
+                              <FileText
+                                className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-slate-900' : 'text-slate-400'}`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="break-words text-sm font-semibold text-slate-900">
+                                  {t.name || 'ไม่มีชื่อ'}
+                                </p>
+                                {t.description && (
+                                  <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">{t.description}</p>
+                                )}
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                  {fixedCount > 0 ? `ผู้ตรวจสอบประจำ ${fixedCount} คน` : 'ไม่ได้ตั้งผู้ตรวจสอบประจำ'}
+                                </p>
+                              </div>
+                              {active && (
+                                <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-white">
+                                  กำลังตั้งค่า
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {templates.filter((t) => t.id === selectedSettingsTemplateId).map((t) => (
+                  <div key={t.id} className="overflow-hidden rounded-xl border-2 border-slate-300 bg-white shadow-sm">
                     {/* Template header */}
                     <div className="flex items-center justify-between p-4 bg-slate-50 border-b max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
                       <div className="flex items-center gap-3">
@@ -2165,6 +2337,93 @@ Deadline: {deadline}
                       </div>
                     </div>
 
+                    {/* Fixed checkers */}
+                    <div className="p-4 border-b">
+                      <div className="mb-2">
+                        <h5 className="text-sm font-semibold text-slate-700">ผู้ตรวจสอบประจำเทมเพลต (Fixed Checkers)</h5>
+                        <p className="text-xs text-slate-500">
+                          แสดงอัตโนมัติในตารางอนุมัติตามลำดับด้านล่าง (ไม่ต้องเลือกตอนสร้าง Memo)
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        {(t.fixedCheckerIds || []).length === 0 ? (
+                          <p className="text-xs italic text-slate-400">ยังไม่มีผู้ตรวจสอบประจำ</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {(t.fixedCheckerIds || []).map((uid, idx, arr) => {
+                              const u = users.find((usr) => usr.id === uid);
+                              return (
+                                <span
+                                  key={uid}
+                                  className="inline-flex items-center gap-1 rounded border bg-slate-50 px-2 py-1 text-xs text-slate-800"
+                                >
+                                  <span className="font-semibold">{idx + 1}.</span>
+                                  {u?.displayName || uid}
+                                  {u?.department ? <span className="text-slate-500">({u.department})</span> : null}
+                                  <button
+                                    type="button"
+                                    className="px-1 text-slate-500 hover:text-slate-900 disabled:opacity-30"
+                                    title="เลื่อนขึ้น"
+                                    disabled={idx === 0}
+                                    onClick={() => {
+                                      const next = [...arr];
+                                      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                      updateFixedCheckers(t, next);
+                                    }}
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="px-1 text-slate-500 hover:text-slate-900 disabled:opacity-30"
+                                    title="เลื่อนลง"
+                                    disabled={idx === arr.length - 1}
+                                    onClick={() => {
+                                      const next = [...arr];
+                                      [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                      updateFixedCheckers(t, next);
+                                    }}
+                                  >
+                                    ↓
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="px-1 text-red-500 hover:text-red-700"
+                                    title="ลบ"
+                                    onClick={() => updateFixedCheckers(t, arr.filter((id) => id !== uid))}
+                                  >
+                                    ×
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <select
+                          className="h-9 w-full max-w-sm rounded-md border border-slate-300 bg-white px-3 text-sm"
+                          value=""
+                          onChange={(e) => {
+                            const uid = e.target.value;
+                            if (!uid) return;
+                            updateFixedCheckers(t, [...(t.fixedCheckerIds || []), uid]);
+                            e.target.value = '';
+                          }}
+                        >
+                          <option value="">เพิ่มผู้ตรวจสอบ...</option>
+                          {users
+                            .filter((usr) => !(t.fixedCheckerIds || []).includes(usr.id))
+                            .slice()
+                            .sort((a, b) => (a.displayName || '').localeCompare(b.displayName || '', 'th'))
+                            .map((usr) => (
+                              <option key={usr.id} value={usr.id}>
+                                {usr.displayName}
+                                {usr.department ? ` (${usr.department})` : ''}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    </div>
+
                     {/* หัวข้อบริษัท (company_header) */}
                     <div className="p-4 border-b">
                       <div className="flex items-center justify-between mb-3">
@@ -2185,6 +2444,47 @@ Deadline: {deadline}
 
                       {editingHeaderTemplateId === t.id ? (
                         <div className="space-y-3">
+                          <div className="space-y-1">
+                            <Label>รูปแบบหัวกระดาษ</Label>
+                            <select
+                              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                              value={editingHeader.headerStyle}
+                              onChange={(e) =>
+                                setEditingHeader({
+                                  ...editingHeader,
+                                  headerStyle: e.target.value === 'simple' ? 'simple' : 'letterhead',
+                                })
+                              }
+                            >
+                              <option value="letterhead">Memo แบบเดิม (โลโก้ + ชื่อบริษัท + กล่อง MEMO No.)</option>
+                              <option value="simple">แบบฟอร์ม (โลโก้ + ชื่อเรื่องกึ่งกลาง)</option>
+                            </select>
+                          </div>
+                          {editingHeader.headerStyle === 'simple' && (
+                            <div className="space-y-3">
+                              <div className="space-y-1">
+                                <Label>ชื่อเรื่องกลางเอกสาร</Label>
+                                <Input
+                                  placeholder="ชื่อเรื่องกลางเอกสาร"
+                                  value={editingHeader.documentTitle}
+                                  onChange={(e) =>
+                                    setEditingHeader({ ...editingHeader, documentTitle: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label>บรรทัดรองใต้ชื่อเรื่อง (ไม่บังคับ)</Label>
+                                <Textarea
+                                  rows={2}
+                                  placeholder="คำอธิบาย / บรรทัดรอง"
+                                  value={editingHeader.documentSubtitle}
+                                  onChange={(e) =>
+                                    setEditingHeader({ ...editingHeader, documentSubtitle: e.target.value })
+                                  }
+                                />
+                              </div>
+                            </div>
+                          )}
                           <div className="space-y-1">
                             <Label>URL โลโก้</Label>
                             <Input
@@ -2262,6 +2562,24 @@ Deadline: {deadline}
                             const headerField = (t.fields || []).find((f) => f.type === 'company_header');
                             const config = (headerField?.fieldConfig || {}) as Record<string, unknown>;
                             const addressLines = (config.addressLines as string[]) || [];
+                            if (config.headerStyle === 'simple') {
+                              return (
+                                <div className="p-2 bg-slate-50 rounded border text-sm space-y-1">
+                                  {(config.logoUrl as string) && (
+                                    <div className="flex items-center gap-3">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img src={config.logoUrl as string} alt="logo" className="h-8 w-auto object-contain" />
+                                    </div>
+                                  )}
+                                  <p className="text-center font-semibold text-slate-800">
+                                    {(config.documentTitle as string) || <span className="italic text-slate-400">ยังไม่มีชื่อเรื่อง</span>}
+                                  </p>
+                                  <p className="text-center text-xs text-slate-500">
+                                    {(config.documentSubtitle as string) || 'ไม่มีบรรทัดรอง'}
+                                  </p>
+                                </div>
+                              );
+                            }
                             return (
                               <div className="p-2 bg-slate-50 rounded border text-sm space-y-1">
                                 {(config.logoUrl as string) && (
@@ -2327,10 +2645,16 @@ Deadline: {deadline}
                                 <SelectTrigger className="w-28 max-sm:w-full"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="text">Text</SelectItem>
+                                  <SelectItem value="textarea">Textarea</SelectItem>
                                   <SelectItem value="date">Date</SelectItem>
+                                  <SelectItem value="time">Time</SelectItem>
                                   <SelectItem value="dropdown">Dropdown</SelectItem>
                                   <SelectItem value="user_dropdown">User Dropdown</SelectItem>
                                   <SelectItem value="user_multiselect">User Multiselect</SelectItem>
+                                  <SelectItem value="auto_from">Auto: ชื่อ-นามสกุล</SelectItem>
+                                  <SelectItem value="auto_dept">Auto: แผนก</SelectItem>
+                                  <SelectItem value="auto_position">Auto: ตำแหน่ง</SelectItem>
+                                  <SelectItem value="auto_username">Auto: รหัสพนักงาน</SelectItem>
                                 </SelectContent>
                               </Select>
                               {f.type === 'dropdown' && (
@@ -2370,6 +2694,17 @@ Deadline: {deadline}
                                   <SelectItem value="full">เต็มแถว</SelectItem>
                                 </SelectContent>
                               </Select>
+                              <Select
+                                value={f.placement || 'fields'}
+                                onValueChange={(v) => updateFormField(i, { placement: v as 'fields' | 'content' | 'approval' })}
+                              >
+                                <SelectTrigger className="w-44 max-sm:w-full"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="fields">แสดงในกล่องข้อมูล</SelectItem>
+                                  <SelectItem value="content">แสดงในกล่องเนื้อหา</SelectItem>
+                                  <SelectItem value="approval">แสดงเฉพาะตารางอนุมัติ</SelectItem>
+                                </SelectContent>
+                              </Select>
                               <button
                                 type="button"
                                 onClick={() => updateFormField(i, { required: !f.required })}
@@ -2385,10 +2720,27 @@ Deadline: {deadline}
                               </div>
                               <Input
                                 className="w-full"
+                                placeholder="Placeholder (ข้อความตัวอย่างในช่องกรอก)"
+                                value={f.placeholder || ''}
+                                onChange={(e) => updateFormField(i, { placeholder: e.target.value })}
+                              />
+                              <Input
+                                className="w-full"
                                 placeholder="คำอธิบาย (แสดงตอนสร้าง Memo ฝั่งซ้าย)"
                                 value={f.description || ''}
                                 onChange={(e) => updateFormField(i, { description: e.target.value })}
                               />
+                              {f.type === 'date' && (
+                                <label className="flex items-center gap-2 text-xs text-slate-600">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(f.prefillToday)}
+                                    onChange={(e) => updateFormField(i, { prefillToday: e.target.checked })}
+                                    className="h-4 w-4 rounded"
+                                  />
+                                  ค่าเริ่มต้น = วันนี้ (แก้ไขได้)
+                                </label>
+                              )}
                             </div>
                           ))}
                           <Button variant="outline" size="sm" onClick={addFormField}>
@@ -2455,11 +2807,11 @@ Deadline: {deadline}
                             dropdown_select: 'เลือกรายการ',
                             approval_grid: 'ตารางอนุมัติ',
                           };
-                          const isHidden = f.type === 'memo_type' || f.type === 'section_title';
+                          const isHidden = f.type === 'memo_type';
                           if (isHidden) return null;
                           const isProtected = f.type === 'form_row' || f.type === 'company_header';
                           return (
-                            <div key={i} className={`flex items-center gap-3 p-2 rounded border text-sm max-sm:flex-wrap ${isProtected ? 'bg-blue-50 border-blue-200' : 'bg-slate-50'}`}>
+                            <div key={i} className={`flex flex-wrap items-center gap-3 rounded border p-2 text-sm ${isProtected ? 'border-blue-200 bg-blue-50' : 'bg-slate-50'}`}>
                               <span className="font-medium text-slate-700 w-48 max-sm:w-auto">{f.label || typeLabels[f.type] || f.type}</span>
                               <span className={`text-xs px-2 py-0.5 rounded ${isProtected ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-700'}`}>{typeLabels[f.type] || f.type}</span>
                               {f.type === 'form_row' && (() => {
@@ -2477,6 +2829,25 @@ Deadline: {deadline}
                               {!isProtected && (
                                 <span className="text-xs text-slate-400 ml-auto">key: {f.name}</span>
                               )}
+                              {f.type === 'body_text' && (() => {
+                                const cfg = (f.fieldConfig || {}) as { defaultValue?: string; readonly?: boolean };
+                                const preview = (cfg.defaultValue || '').replace(/\s+/g, ' ').trim();
+                                return (
+                                  <div className="w-full space-y-1 border-t pt-2">
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-medium text-slate-500">เนื้อหาที่ฟิก (Default Value)</span>
+                                      {cfg.readonly && (
+                                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-700">
+                                          อ่านอย่างเดียว
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="break-words text-xs leading-relaxed text-slate-600">
+                                      {preview || <span className="italic text-slate-400">ยังไม่มีข้อความ</span>}
+                                    </p>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           );
                         })}
@@ -3213,21 +3584,62 @@ Deadline: {deadline}
         {/* Message Templates */}
       </Tabs>
 
-      {/* Template Dialog (name + description only) */}
+      {/* Template Dialog (name + description) */}
       <Dialog open={isTemplateDialogOpen} onOpenChange={setIsTemplateDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>{editingTemplate ? 'แก้ไขประเภท Memo' : 'สร้างประเภท Memo ใหม่'}</DialogTitle>
+            <DialogTitle>{editingTemplate ? 'แก้ไขเทมเพลต Memo' : 'สร้างเทมเพลต Memo ใหม่'}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label>ชื่อประเภท Memo</Label>
-              <Input value={templateForm.name} onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })} placeholder="กรอกชื่อประเภท Memo" />
+              <Label>ชื่อเทมเพลต *</Label>
+              <Input
+                value={templateForm.name}
+                onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                placeholder="กรอกชื่อเทมเพลต"
+                disabled={templateSaving}
+              />
             </div>
+            <div className="grid gap-2">
+              <Label>คำอธิบาย</Label>
+              <Textarea
+                value={templateForm.description}
+                onChange={(e) => setTemplateForm({ ...templateForm, description: e.target.value })}
+                placeholder="รายละเอียดเพิ่มเติมของเทมเพลต (ไม่บังคับ)"
+                rows={3}
+                disabled={templateSaving}
+              />
+            </div>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded"
+                checked={templateForm.allowCheckerApproverOverlap}
+                onChange={(e) =>
+                  setTemplateForm({ ...templateForm, allowCheckerApproverOverlap: e.target.checked })
+                }
+                disabled={templateSaving}
+              />
+              <span>
+                อนุญาตให้ผู้ตรวจสอบและผู้อนุมัติเป็นคนเดียวกันได้
+                <span className="block text-xs text-slate-500">
+                  ใช้กับเทมเพลตที่ต้องการให้ผู้อนุมัติซ้ำกับผู้ตรวจสอบได้
+                </span>
+              </span>
+            </label>
+            {templateError && (
+              <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {templateError}
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsTemplateDialogOpen(false)}>ยกเลิก</Button>
-            <Button onClick={handleSaveTemplate}>บันทึก</Button>
+            <Button variant="outline" onClick={() => setIsTemplateDialogOpen(false)} disabled={templateSaving}>
+              ยกเลิก
+            </Button>
+            <Button onClick={handleSaveTemplate} disabled={templateSaving}>
+              {templateSaving ? 'กำลังบันทึก...' : 'บันทึก'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

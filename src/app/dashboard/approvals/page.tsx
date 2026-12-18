@@ -358,6 +358,7 @@ export default function ApprovalsPage() {
                     ownerUser={detailOwnerUser}
                     users={allUsers}
                     typography={detailTemplate.typography}
+                    templateFields={detailTemplate.fields}
                     memoId={selectedMemo.id}
                     viewerId={user?.id}
                     viewerRole={user?.role}

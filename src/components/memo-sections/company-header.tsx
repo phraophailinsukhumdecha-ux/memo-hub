@@ -37,6 +37,45 @@ export function CompanyHeader({ config, readonly, memoNumber, refNo, quotationNo
   const cfg = { ...DEFAULT_COMPANY_HEADER, ...config };
   const typo = resolveTypography(typography);
 
+  if (cfg.headerStyle === 'simple') {
+    return (
+      <div className="mb-3" style={{ fontFamily: typo.fontFamily }}>
+        {cfg.logoUrl && (
+          <div className="mb-2 flex justify-start">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={resolveLogoSrc(cfg.logoUrl)}
+              alt="Company Logo"
+              className="h-14 w-auto object-contain"
+            />
+          </div>
+        )}
+        {cfg.documentTitle && (
+          <h1
+            className="text-center font-bold text-slate-900"
+            style={{
+              fontSize: `${Math.max(typo.baseFontSize + 4, 18)}px`,
+              lineHeight: typo.lineHeight,
+            }}
+          >
+            {cfg.documentTitle}
+          </h1>
+        )}
+        {cfg.documentSubtitle && (
+          <p
+            className="mt-1 whitespace-pre-wrap text-center text-slate-900"
+            style={{
+              fontSize: `${Math.max(typo.baseFontSize - 2, 12)}px`,
+              lineHeight: typo.lineHeight,
+            }}
+          >
+            {cfg.documentSubtitle}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="mb-4" style={{ fontFamily: typo.fontFamily }}>
       {/* Logo + Company Name */}

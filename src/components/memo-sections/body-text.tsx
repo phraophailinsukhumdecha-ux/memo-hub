@@ -11,9 +11,10 @@ interface BodyTextProps {
   onChange?: (value: string) => void;
   readonly?: boolean;
   typography?: MemoTypography;
+  leadingFields?: { label: string; value: string }[];
 }
 
-export function BodyText({ config, value = '', onChange, readonly, typography }: BodyTextProps) {
+export function BodyText({ config, value = '', onChange, readonly, typography, leadingFields = [] }: BodyTextProps) {
   const lines = config?.lines || 12;
   const placeholder = config?.placeholder || 'กรอกเนื้อหา...';
   const typo = resolveTypography(typography);
@@ -28,8 +29,17 @@ export function BodyText({ config, value = '', onChange, readonly, typography }:
     };
     return (
       <div className="p-0" style={{ fontFamily: typo.fontFamily }}>
+        {leadingFields.length > 0 && (
+          <div className="mb-14 space-y-1">
+            {leadingFields.map((item, i) => (
+              <p key={i} className="whitespace-pre-wrap text-slate-900" style={bodyStyle}>
+                <span className="font-semibold">{item.label}</span>: {item.value}
+              </p>
+            ))}
+          </div>
+        )}
         {value ? (
-          <p className="text-slate-900 whitespace-pre-wrap" style={bodyStyle}>{value}</p>
+          <p className="whitespace-pre-wrap text-slate-900" style={bodyStyle}>{value}</p>
         ) : (
           <div className="space-y-6">
             {Array.from({ length: lines }).map((_, i) => (

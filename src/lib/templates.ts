@@ -16,6 +16,9 @@ export async function createTemplate(data: Omit<MemoTemplate, 'id' | 'createdAt'
     body: JSON.stringify(data),
   });
   const result = await res.json();
+  if (!res.ok || !result.template) {
+    throw new Error(result.error || 'สร้างเทมเพลตไม่สำเร็จ');
+  }
   return result.template;
 }
 

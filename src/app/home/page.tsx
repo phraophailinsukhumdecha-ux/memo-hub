@@ -27,13 +27,15 @@ import { printMemo } from '@/lib/memo-pdf';
 import { runScheduledJobs } from '@/lib/scheduled-jobs';
 import { Memo, MemoTemplate, User, AttachmentSectionConfig, MemoAttachment, GlobalSettings, MemoListButtonSettings } from '@/types';
 import { resolveTypography } from '@/lib/typography';
-import { isUserNextApprover, hasUserActed, getNextApprovalColumn, canUserActOnMemo, isCheckerColumn } from '@/lib/approval-flow';
+import { isUserNextApprover, hasUserActed, getNextApprovalColumn, canUserActOnMemo, isCheckerColumn, findApprovalGrid } from '@/lib/approval-flow';
 import { formatActionDate, formatActionTime } from '@/lib/datetime';
 import { getMemoDisplaySubject } from '@/lib/memo-subject';
 import { isMemoCcForUser } from '@/lib/memo-cc';
 import { buildApprovalGridValue } from '@/lib/approval-grid-build';
 import { normalizeDepartmentHeadSelection, getSelectedDepartmentHeadUserIds } from '@/lib/department-heads';
+import { buildInitialMemoFormData } from '@/lib/memo-init';
 import { MemoDocumentForm } from '@/components/memo-document-form';
+import { MemoTemplatePickerDialog } from '@/components/memo-template-picker-dialog';
 import { UserManualDialog } from '@/components/user-manual-dialog';
 import { AnnouncementDialog } from '@/components/announcement-dialog';
 
@@ -70,6 +72,7 @@ export default function HomePage() {
   const [approving, setApproving] = useState(false);
 
   const [isCreating, setIsCreating] = useState(false);
+  const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<MemoTemplate | null>(null);
   const [sectionFormData, setSectionFormData] = useState<Record<string, unknown>>({});
   const [creating, setCreating] = useState(false);
@@ -87,49 +90,7 @@ export default function HomePage() {
   const PAGE_SIZE = 10;
   const [mounted, setMounted] = useState(false);
 
-  const initFormData = (t: MemoTemplate) => {
-    const todayStr = formatActionDate();
-    const timeStr = formatActionTime();
-    const gridConfig = t.fields.find((f) => f.type === 'approval_grid');
-    const gridFieldCfg = (gridConfig?.fieldConfig || {}) as { columns?: { title: string }[] };
-    const cols = gridFieldCfg.columns || [];
-    const colTitles = cols.map((c) => c.title || 'อนุมัติ');
-
-    const gridValue: Record<string, { name?: string; userId?: string; signerTitle?: string; date?: string; time?: string; colTitle?: string }> = {};
-
-    // Build col_0 from owner
-    const today = { date: todayStr, time: timeStr };
-    let idx = 0;
-    if (user) {
-      gridValue[`col_${idx}`] = { ...today, name: user.displayName, userId: user.id, signerTitle: user.position || '', colTitle: colTitles[idx] || 'ผู้ขออนุมัติ' };
-      idx++;
-    }
-
-    // col_1..N from approval grid config columns (empty, will be filled by auto-populate)
-    for (let i = 1; i < cols.length; i++) {
-      gridValue[`col_${idx}`] = { ...today, name: '', signerTitle: '', colTitle: colTitles[i] || 'อนุมัติ' };
-      idx++;
-    }
-
-    const formData: Record<string, unknown> = {};
-    for (const field of t.fields) {
-      if (field.type === 'section_title' || field.type === 'company_header') continue;
-      if (field.type === 'approval_grid') {
-        formData[field.id] = gridValue;
-      } else if (field.type === 'form_row') {
-        const rowFieldConfig = (field.fieldConfig || {}) as { fields?: { name: string }[] };
-        const rowFields = rowFieldConfig.fields || [];
-        const rowValue: Record<string, string> = {};
-        rowFields.forEach((rf) => { rowValue[rf.name] = ''; });
-        formData[field.id] = rowValue;
-      } else if (field.type === 'checkbox_group' || field.type === 'attachment') {
-        formData[field.id] = [];
-      } else {
-        formData[field.id] = '';
-      }
-    }
-    return formData;
-  };
+  const initFormData = (t: MemoTemplate) => buildInitialMemoFormData(t, user);
 
   useEffect(() => {
     setMounted(true);
@@ -234,7 +195,7 @@ export default function HomePage() {
       if (m.status === 'draft') return false;
       if (m.status === 'approved' || m.status === 'rejected' || m.status === 'cancel') return false;
       if (m.ownerId === user.id) return false;
-      const grid = m.formData?.approval_grid_1 as Record<string, { name?: string }> | undefined;
+      const grid = findApprovalGrid(m.formData);
       if (!grid) return false;
       return Object.values(grid).some((col) => col.name === user.displayName);
     }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -245,7 +206,7 @@ export default function HomePage() {
     return memos.filter((m) => {
       if (m.status === 'draft') return false;
       if (m.ownerId === user.id) return false;
-      const grid = m.formData?.approval_grid_1 as Record<string, { name?: string }> | undefined;
+      const grid = findApprovalGrid(m.formData);
       if (!grid) return false;
       if (!Object.values(grid).some((col) => col.name === user.displayName)) return false;
       // Sequential gating: while a memo is still open, only the approver whose
@@ -330,7 +291,7 @@ export default function HomePage() {
   const ccPageItems = ccFilteredList.slice((safeCcPage - 1) * PAGE_SIZE, safeCcPage * PAGE_SIZE);
 
   const getApprovalProgress = (memo: Memo) => {
-    const grid = memo.formData?.approval_grid_1 as Record<string, { name?: string; userId?: string; signed?: boolean }> | undefined;
+    const grid = findApprovalGrid(memo.formData);
     if (!grid) return { signed: 0, total: 0 };
     let signed = 0;
     let total = 0;
@@ -510,7 +471,7 @@ export default function HomePage() {
   };
 
   const handleSendEmail = async (memo: Memo) => {
-    const grid = memo.formData?.approval_grid_1 as Record<string, { name?: string; userId?: string; email?: string }> | undefined;
+    const grid = findApprovalGrid(memo.formData);
     if (!grid) return alert('ไม่พบข้อมูลผู้อนุมัติ');
 
     const ownerEmail = allUsers.find((u) => u.id === memo.ownerId)?.email || '';
@@ -674,8 +635,12 @@ export default function HomePage() {
           }
         }
 
-        // Validate CLIENT SPECIFIC / VENDOR SPECIFIC: at least one required (both allowed)
-        if (!value.clientSpecific && !value.vendorSpecific) {
+        // Validate CLIENT SPECIFIC / VENDOR SPECIFIC only for templates that
+        // actually define those fields (the main Memo template).
+        const hasClientVendorFields = fields.some(
+          (f) => f.name === 'clientSpecific' || f.name === 'vendorSpecific'
+        );
+        if (hasClientVendorFields && !value.clientSpecific && !value.vendorSpecific) {
           alert('กรุณาเลือก CLIENT SPECIFIC หรือ VENDOR SPECIFIC อย่างน้อย 1 อัน');
           return;
         }
@@ -683,7 +648,7 @@ export default function HomePage() {
         // At least one recipient required before publishing
         const attnTo = Array.isArray(value.attnTo) ? (value.attnTo as unknown[]).length > 0 : Boolean(value.attnTo);
         const auditor = Array.isArray(value.auditor) ? (value.auditor as unknown[]).length > 0 : Boolean(value.auditor);
-        if (!attnTo && !auditor && autoHeadUserIds.length === 0) {
+        if (!attnTo && !auditor && autoHeadUserIds.length === 0 && (selectedTemplate.fixedCheckerIds || []).length === 0) {
           alert('กรุณาเลือก ATTN To หรือ Checked by อย่างน้อย 1 คน');
           return;
         }
@@ -738,7 +703,7 @@ export default function HomePage() {
           const duplicate = built.checkers.find((checker) =>
             built.approvers.some((approver) => approver.id === checker.id)
           );
-          if (!isDraftSave && duplicate) {
+          if (!isDraftSave && duplicate && !selectedTemplate.allowCheckerApproverOverlap) {
             throw new Error(
               `ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน (${duplicate.displayName})`
             );
@@ -766,9 +731,7 @@ export default function HomePage() {
       }
 
       if (memoId) {
-        const grid = formData.approval_grid_1 as
-          | Record<string, { userId?: string; colTitle?: string }>
-          | undefined;
+        const grid = findApprovalGrid(formData);
         if (grid) {
           const approverEntries: Array<{ email: string; colKey: string }> = [];
           for (const colKey of Object.keys(grid)) {
@@ -1136,7 +1099,7 @@ export default function HomePage() {
                        <SelectItem value="rejected">ปฏิเสธ</SelectItem>
                      </SelectContent>
                    </Select>
-                   <Button size="sm" onClick={() => { setEditingDraftId(null); setIsCreating(true); }}>
+                   <Button size="sm" onClick={() => { setEditingDraftId(null); setSelectedTemplate(null); setSectionFormData({}); setIsTemplatePickerOpen(true); }}>
                      <Plus className="h-4 w-4 mr-1" />
                      สร้าง Memo
                   </Button>
@@ -1245,6 +1208,20 @@ export default function HomePage() {
         </DialogContent>
       </Dialog>
 
+      {/* Template Picker Dialog */}
+      <MemoTemplatePickerDialog
+        open={isTemplatePickerOpen}
+        templates={templates}
+        onOpenChange={setIsTemplatePickerOpen}
+        onConfirm={(t) => {
+          setSelectedTemplate(t);
+          setSectionFormData(initFormData(t));
+          setEditingDraftId(null);
+          setIsTemplatePickerOpen(false);
+          setIsCreating(true);
+        }}
+      />
+
       {/* Create Memo - Full Page Form */}
       {isCreating && (
         <div className="fixed inset-0 z-50 bg-slate-200 overflow-y-auto">
@@ -1256,6 +1233,14 @@ export default function HomePage() {
             onChange={(fieldId, val) => setSectionFormData({ ...sectionFormData, [fieldId]: val })}
             onSubmit={handleCreateMemo}
             onCancel={() => { setIsCreating(false); setSelectedTemplate(null); setSectionFormData({}); setEditingDraftId(null); }}
+            onBack={() => {
+              const wasDraft = Boolean(editingDraftId);
+              setIsCreating(false);
+              setSelectedTemplate(null);
+              setSectionFormData({});
+              setEditingDraftId(null);
+              if (!wasDraft) setIsTemplatePickerOpen(true);
+            }}
             creating={creating}
             creatingAction={creatingAction}
             title={editingDraftId ? 'แก้ไข Memo (แบบร่าง)' : undefined}

@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'เลยกำหนดเวลาอนุมัติของ Memo นี้แล้ว' }, { status: 400 });
     }
 
-    const currentLevel = memo.approvalRoute[memo.currentApprovalIndex];
+    const currentLevel = memo.approvalRoute?.[memo.currentApprovalIndex ?? 0];
     const formData = memo.formData || {};
 
     // A person may appear more than once in the chain (checker + approver);
@@ -77,8 +77,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const approval = {
-      level: currentLevel.level,
-      approvalLevel: currentLevel.approvalLevel,
+      level: currentLevel?.level ?? 0,
+      approvalLevel: currentLevel?.approvalLevel ?? approverColKey,
       approverId,
       approverName,
       action: 'reject',
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await updateDoc(doc(db, 'memos', id), {
       status: 'rejected',
       formData: updatedFormData,
-      currentApprovalIndex: memo.currentApprovalIndex + 1,
+      currentApprovalIndex: (memo.currentApprovalIndex || 0) + 1,
       currentApprovalLevel: null,
       approvals: [...(memo.approvals || []), approval],
       rejectionComment: comment.trim(),

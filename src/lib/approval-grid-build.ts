@@ -65,8 +65,16 @@ export function buildApprovalGridValue(input: BuildApprovalGridInput): BuildAppr
     users
   );
 
+  // Template-level fixed checkers always come first, in their configured
+  // order, and are de-duplicated against any manually selected checkers.
+  const fixedCheckerUsers = (template.fixedCheckerIds || [])
+    .map((id) => users.find((u) => u.id === id))
+    .filter((u): u is User => Boolean(u));
+  const fixedCheckerSet = new Set(fixedCheckerUsers.map((u) => u.id));
+  const extraCheckers = [...auditorUsers, ...autoHeadUsers].filter((u) => !fixedCheckerSet.has(u.id));
+
   const ordered = orderApprovalAssignees(
-    [...auditorUsers, ...autoHeadUsers],
+    [...fixedCheckerUsers, ...extraCheckers],
     approverUsers,
     { pinCheckers: false }
   );

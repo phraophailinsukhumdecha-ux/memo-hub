@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      if (!isDraft && findCheckerApproverOverlap(grid)) {
+      if (!isDraft && !template.allowCheckerApproverOverlap && findCheckerApproverOverlap(grid)) {
         return NextResponse.json(
           { error: 'ผู้ตรวจสอบและผู้อนุมัติต้องไม่เป็นคนเดียวกัน' },
           { status: 400 }

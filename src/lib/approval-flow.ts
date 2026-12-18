@@ -113,6 +113,33 @@ export function isCheckerColumn(
   return /ตรวจ|checked/i.test(column.colTitle || '');
 }
 
+export interface ApprovalGridValue {
+  [key: string]: {
+    userId?: string;
+    name?: string;
+    email?: string;
+    signed?: boolean;
+    action?: string;
+    colTitle?: string;
+  };
+}
+
+/**
+ * Find the approval grid value inside formData regardless of the template's
+ * approval_grid field id.
+ */
+export function findApprovalGrid(formData: unknown): ApprovalGridValue | undefined {
+  if (!formData || typeof formData !== 'object') return undefined;
+  for (const value of Object.values(formData as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const obj = value as Record<string, unknown>;
+    if (Object.keys(obj).some((key) => key.startsWith('col_'))) {
+      return obj as ApprovalGridValue;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Returns the first user id that appears in both a checker column and an
  * approver column. col_0 (the requester) is ignored. Used to enforce the rule
