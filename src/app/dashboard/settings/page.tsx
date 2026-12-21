@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useDashboardTitle } from '@/app/dashboard/layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -108,6 +108,8 @@ export default function SettingsPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [saving, setSaving] = useState(false);
   const [userSearch, setUserSearch] = useState('');
+  const [userPositionFilter, setUserPositionFilter] = useState('all');
+  const [userDepartmentFilter, setUserDepartmentFilter] = useState('all');
   const [positionSearch, setPositionSearch] = useState('');
   const [departmentSearch, setDepartmentSearch] = useState('');
   const [clientSpecificSearch, setClientSpecificSearch] = useState('');
@@ -175,6 +177,40 @@ export default function SettingsPage() {
   const [newItemValue, setNewItemValue] = useState('');
   const [newItemError, setNewItemError] = useState('');
   const [isUserImportDialogOpen, setIsUserImportDialogOpen] = useState(false);
+
+  const userPositionOptions = useMemo(
+    () =>
+      Array.from(new Set(users.map((u) => (u.position || '').trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'th')
+      ),
+    [users]
+  );
+  const userDepartmentOptions = useMemo(
+    () =>
+      Array.from(new Set(users.map((u) => (u.department || '').trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'th')
+      ),
+    [users]
+  );
+  const filteredUsers = useMemo(() => {
+    const query = userSearch.trim().toLowerCase();
+    return users
+      .filter((u) => {
+        const position = (u.position || '').trim();
+        const department = (u.department || '').trim();
+        if (userPositionFilter !== 'all' && position !== userPositionFilter) return false;
+        if (userDepartmentFilter !== 'all' && department !== userDepartmentFilter) return false;
+        if (!query) return true;
+        return (
+          (u.username || '').toLowerCase().includes(query) ||
+          (u.displayName || '').toLowerCase().includes(query) ||
+          (u.email || '').toLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) =>
+        (a.username || '').localeCompare(b.username || '', 'en', { numeric: true })
+      );
+  }, [users, userSearch, userPositionFilter, userDepartmentFilter]);
 
   useEffect(() => { setTitle('การตั้งค่า'); }, [setTitle]);
 
@@ -3175,13 +3211,53 @@ Deadline: {deadline}
               </div>
             </CardHeader>
             <CardContent>
-              <div className="flex items-center gap-3 mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
+              <div className="flex flex-wrap items-center gap-3 mb-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
                 <Input
-                  placeholder="ค้นหาชื่อผู้ใช้..."
+                  placeholder="ค้นหาชื่อ / รหัสพนักงาน / อีเมล..."
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  className="max-w-sm max-sm:max-w-none"
+                  className="w-full max-w-sm max-sm:max-w-none"
                 />
+                <Select value={userPositionFilter} onValueChange={setUserPositionFilter}>
+                  <SelectTrigger className="w-48 max-sm:w-full" aria-label="กรองตามตำแหน่ง">
+                    <SelectValue placeholder="ทุกตำแหน่ง" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">ทุกตำแหน่ง</SelectItem>
+                    {userPositionOptions.map((position) => (
+                      <SelectItem key={position} value={position}>
+                        {position}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={userDepartmentFilter} onValueChange={setUserDepartmentFilter}>
+                  <SelectTrigger className="w-48 max-sm:w-full" aria-label="กรองตามแผนก">
+                    <SelectValue placeholder="ทุกแผนก" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">ทุกแผนก</SelectItem>
+                    {userDepartmentOptions.map((department) => (
+                      <SelectItem key={department} value={department}>
+                        {department}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {(userSearch.trim() || userPositionFilter !== 'all' || userDepartmentFilter !== 'all') && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setUserSearch('');
+                      setUserPositionFilter('all');
+                      setUserDepartmentFilter('all');
+                    }}
+                    className="text-slate-500 max-sm:w-full"
+                  >
+                    ล้างตัวกรอง
+                  </Button>
+                )}
                 {selectedUserIds.size > 0 && (
                   <Button variant="destructive" size="sm" onClick={handleBulkDeleteUsers} className="max-sm:w-full">
                     <Trash2 className="h-4 w-4 mr-1" />ลบ {selectedUserIds.size} รายการ
@@ -3196,11 +3272,10 @@ Deadline: {deadline}
                       <input
                         type="checkbox"
                         className="h-4 w-4 rounded"
-                        checked={selectedUserIds.size > 0 && selectedUserIds.size === users.filter((u) => !userSearch || u.displayName.toLowerCase().includes(userSearch.toLowerCase())).length}
+                        checked={selectedUserIds.size > 0 && selectedUserIds.size === filteredUsers.length}
                         onChange={(e) => {
                           if (e.target.checked) {
-                            const visible = users.filter((u) => !userSearch || u.displayName.toLowerCase().includes(userSearch.toLowerCase()));
-                            setSelectedUserIds(new Set(visible.map((u) => u.id)));
+                            setSelectedUserIds(new Set(filteredUsers.map((u) => u.id)));
                           } else {
                             setSelectedUserIds(new Set());
                           }
@@ -3211,10 +3286,14 @@ Deadline: {deadline}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users
-                    .filter((u) => !userSearch || u.displayName.toLowerCase().includes(userSearch.toLowerCase()))
-                    .sort((a, b) => (a.username || '').localeCompare(b.username || '', 'en', { numeric: true }))
-                    .map((u) => (
+                  {filteredUsers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="py-6 text-center text-slate-500">
+                        ไม่พบผู้ใช้
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                  filteredUsers.map((u) => (
                     <TableRow key={u.id}>
                       <TableCell>
                         <input
@@ -3256,17 +3335,20 @@ Deadline: {deadline}
                         </div>
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ))
+                  )}
                 </TableBody>
               </Table>
               </div>
 
               {/* Mobile user cards (table is hidden below sm) */}
               <div className="space-y-2 sm:hidden">
-                {users
-                  .filter((u) => !userSearch || u.displayName.toLowerCase().includes(userSearch.toLowerCase()))
-                  .sort((a, b) => (a.username || '').localeCompare(b.username || '', 'en', { numeric: true }))
-                  .map((u) => (
+                {filteredUsers.length === 0 && (
+                  <div className="rounded-lg border bg-white p-6 text-center text-sm text-slate-500">
+                    ไม่พบผู้ใช้
+                  </div>
+                )}
+                {filteredUsers.map((u) => (
                     <div key={u.id} className="rounded-lg border p-3">
                       <div className="flex items-start gap-2">
                         <input
