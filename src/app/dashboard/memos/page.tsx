@@ -48,6 +48,7 @@ import { Memo, MemoTemplate, User, DepartmentHeadRule } from '@/types';
 import { resolveTypography } from '@/lib/typography';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { MemoTemplatePickerDialog } from '@/components/memo-template-picker-dialog';
+import { MemoTypeBadge } from '@/components/memo-type-badge';
 import { SectionRenderer } from '@/components/memo-sections';
 import { MemoRemarks } from '@/components/memo-remarks';
 import { ListPagination } from '@/components/list-pagination';
@@ -89,6 +90,7 @@ export default function MemosPage() {
   const [templates, setTemplates] = useState<MemoTemplate[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [templateFilter, setTemplateFilter] = useState('all');
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
   const [isCreating, setIsCreating] = useState(false);
@@ -162,8 +164,12 @@ export default function MemosPage() {
       memo.memoNumber.toLowerCase().includes(needle) ||
       memo.ownerName.toLowerCase().includes(needle);
     const matchesStatus = statusFilter === 'all' || memo.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    const matchesTemplate = templateFilter === 'all' || memo.templateId === templateFilter;
+    return matchesSearch && matchesStatus && matchesTemplate;
   });
+
+  const getMemoTemplateLabel = (memo: Memo) =>
+    templates.find((t) => t.id === memo.templateId)?.name || memo.templateName || 'Memo';
 
   const totalPages = Math.max(1, Math.ceil(filteredMemos.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -488,7 +494,7 @@ export default function MemosPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
-        <div className="flex items-center space-x-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-2 max-sm:space-x-0">
+        <div className="flex flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-600" />
             <Input
@@ -498,8 +504,21 @@ export default function MemosPage() {
               onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
             />
           </div>
+          <Select value={templateFilter} onValueChange={(v) => { setTemplateFilter(v); setPage(1); }}>
+            <SelectTrigger className="w-64 max-sm:w-full" aria-label="กรองตามประเภท Memo">
+              <SelectValue placeholder="ทุกประเภท" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">ทุกประเภท</SelectItem>
+              {templates.map((t) => (
+                <SelectItem key={t.id} value={t.id} className="break-words">
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
-            <SelectTrigger className="w-40 max-sm:w-full">
+            <SelectTrigger className="w-40 max-sm:w-full" aria-label="กรองตามสถานะ">
               <SelectValue placeholder="สถานะ" />
             </SelectTrigger>
             <SelectContent>
@@ -557,7 +576,10 @@ export default function MemosPage() {
                       </div>
                     </TableCell>
                     <TableCell className="font-medium cursor-pointer hover:text-blue-600" onClick={() => openMemoDetail(memo)}>
-                      <div className="truncate">{getMemoDisplaySubject(memo)}</div>
+                      <div className="min-w-0 space-y-1">
+                        <div className="truncate">{getMemoDisplaySubject(memo)}</div>
+                        <MemoTypeBadge label={getMemoTemplateLabel(memo)} />
+                      </div>
                     </TableCell>
                     <TableCell>{getStatusBadge(memo.status)}</TableCell>
                     <TableCell className="hidden md:table-cell">
@@ -671,6 +693,9 @@ export default function MemosPage() {
                     )}
                   </p>
                   <p className="truncate text-sm font-medium text-slate-900">{getMemoDisplaySubject(memo)}</p>
+                  <div className="mt-1">
+                    <MemoTypeBadge label={getMemoTemplateLabel(memo)} />
+                  </div>
                 </button>
                 <div className="shrink-0">{getStatusBadge(memo.status)}</div>
               </div>

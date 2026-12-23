@@ -36,6 +36,7 @@ import { normalizeDepartmentHeadSelection, getSelectedDepartmentHeadUserIds } fr
 import { buildInitialMemoFormData } from '@/lib/memo-init';
 import { MemoDocumentForm } from '@/components/memo-document-form';
 import { MemoTemplatePickerDialog } from '@/components/memo-template-picker-dialog';
+import { MemoTypeBadge } from '@/components/memo-type-badge';
 import { UserManualDialog } from '@/components/user-manual-dialog';
 import { AnnouncementDialog } from '@/components/announcement-dialog';
 
@@ -79,6 +80,8 @@ export default function HomePage() {
   const [creatingAction, setCreatingAction] = useState<'publish' | 'draft'>('publish');
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [approverFilter, setApproverFilter] = useState<string | null>(null);
+  const [pendingTemplateFilter, setPendingTemplateFilter] = useState('all');
+  const [mineTemplateFilter, setMineTemplateFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [mineStatusFilter, setMineStatusFilter] = useState('all');
   const [isManualOpen, setIsManualOpen] = useState(false);
@@ -264,16 +267,22 @@ export default function HomePage() {
     );
   };
 
+  const getMemoTemplateLabel = (memo: Memo) =>
+    templates.find((t) => t.id === memo.templateId)?.name || memo.templateName || 'Memo';
+
   const pendingBaseList = (
     approverFilter === 'pending' ? approverMemos.filter((m) => getUserAction(m) === null && m.status !== 'approved' && m.status !== 'rejected' && m.status !== 'cancel') :
     approverFilter === 'approved' ? approverMemos.filter((m) => getUserAction(m) === 'approve') :
     approverFilter === 'rejected' ? approverMemos.filter((m) => getUserAction(m) === 'reject') :
     approverFilter === 'overdue' ? approverMemos.filter((m) => getUserAction(m) === null && (m.status === 'waiting' || m.status === 'new') && new Date(m.deadlineAt) < new Date()) :
     approverMemos
-  ).filter((m) => matchesSearch(m, searchQuery));
+  )
+    .filter((m) => pendingTemplateFilter === 'all' || m.templateId === pendingTemplateFilter)
+    .filter((m) => matchesSearch(m, searchQuery));
 
   const mineFilteredList = myMemos
     .filter((m) => mineStatusFilter === 'all' || m.status === mineStatusFilter)
+    .filter((m) => mineTemplateFilter === 'all' || m.templateId === mineTemplateFilter)
     .filter((m) => matchesSearch(m, searchQuery));
 
   const ccFilteredList = ccMemos.filter((m) => matchesSearch(m, searchQuery));
@@ -838,9 +847,10 @@ export default function HomePage() {
                 <span className="text-sm text-slate-600 truncate max-sm:order-3 max-sm:w-full max-sm:whitespace-normal max-sm:line-clamp-2">{getMemoDisplaySubject(memo)}</span>
                 <div className="max-sm:order-2 max-sm:ml-auto max-sm:shrink-0">{getStatusBadge(memo)}</div>
               </div>
-              <div className="flex items-center gap-3 mt-1 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-slate-600">
                 <span>{memo.ownerName}</span>
                 <span>{formatDateStr(memo.createdAt)} {formatTimeStr(memo.createdAt)}</span>
+                <MemoTypeBadge label={getMemoTemplateLabel(memo)} />
               </div>
             </div>
           </div>
@@ -1007,8 +1017,8 @@ export default function HomePage() {
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between pb-3 gap-3 flex-wrap">
                   <CardTitle className="text-base">รายการทั้งหมด</CardTitle>
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <div className="relative">
+                  <div className="flex items-center gap-3 flex-wrap max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+                    <div className="relative max-sm:w-full">
                       <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
                       <Input
                         placeholder="ค้นหา เลขที่/หัวข้อ/ผู้สร้าง..."
@@ -1017,7 +1027,23 @@ export default function HomePage() {
                         onChange={(e) => { setSearchQuery(e.target.value); setPendingPage(1); }}
                       />
                     </div>
-                    <div className="flex gap-2 text-xs">
+                    <Select
+                      value={pendingTemplateFilter}
+                      onValueChange={(v) => { setPendingTemplateFilter(v); setPendingPage(1); }}
+                    >
+                      <SelectTrigger className="w-56 h-8 text-sm max-sm:w-full" aria-label="กรองตามประเภท Memo">
+                        <SelectValue placeholder="ทุกประเภท" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">ทุกประเภท</SelectItem>
+                        {templates.map((t) => (
+                          <SelectItem key={t.id} value={t.id} className="break-words">
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <div className="flex flex-wrap gap-2 text-xs">
                       <button onClick={() => { setApproverFilter(approverFilter === 'pending' ? null : 'pending'); setPendingPage(1); }} className={`px-2 py-1 rounded-full transition-colors ${approverFilter === 'pending' ? 'bg-blue-100 ring-2 ring-blue-400 font-semibold' : 'hover:bg-blue-50'}`}>
                         <span className="text-blue-600">รออนุมัติ {pendingCount}</span>
                       </button>
@@ -1087,7 +1113,7 @@ export default function HomePage() {
                      />
                    </div>
                    <Select value={mineStatusFilter} onValueChange={(v) => { setMineStatusFilter(v); setMinePage(1); }}>
-                     <SelectTrigger className="w-36 h-8 text-sm">
+                     <SelectTrigger className="w-36 h-8 text-sm max-sm:w-full">
                        <SelectValue placeholder="สถานะ" />
                      </SelectTrigger>
                      <SelectContent>
@@ -1097,6 +1123,22 @@ export default function HomePage() {
                        <SelectItem value="waiting">รออนุมัติ</SelectItem>
                        <SelectItem value="approved">อนุมัติแล้ว</SelectItem>
                        <SelectItem value="rejected">ปฏิเสธ</SelectItem>
+                     </SelectContent>
+                   </Select>
+                   <Select
+                     value={mineTemplateFilter}
+                     onValueChange={(v) => { setMineTemplateFilter(v); setMinePage(1); }}
+                   >
+                     <SelectTrigger className="w-56 h-8 text-sm max-sm:w-full" aria-label="กรองตามประเภท Memo">
+                       <SelectValue placeholder="ทุกประเภท" />
+                     </SelectTrigger>
+                     <SelectContent>
+                       <SelectItem value="all">ทุกประเภท</SelectItem>
+                       {templates.map((t) => (
+                         <SelectItem key={t.id} value={t.id} className="break-words">
+                           {t.name}
+                         </SelectItem>
+                       ))}
                      </SelectContent>
                    </Select>
                    <Button size="sm" onClick={() => { setEditingDraftId(null); setSelectedTemplate(null); setSectionFormData({}); setIsTemplatePickerOpen(true); }}>
